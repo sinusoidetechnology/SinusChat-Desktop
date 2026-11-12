@@ -54,7 +54,8 @@ data class NotifyPrefs(
     val pendingSha: String? = null,
     val pendingTries: Int = 0,
     val background: Boolean = true,
-    val backgroundHint: Boolean = false
+    val backgroundHint: Boolean = false,
+    val mutedUntil: Long = 0L
 ) {
     fun quietAt(minutes: Int): Boolean = quiet && when {
         quietFrom == quietTo -> false

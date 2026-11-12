@@ -39,15 +39,12 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Notification
-import androidx.compose.ui.window.Tray
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.window.application
-import androidx.compose.ui.window.rememberTrayState
 import androidx.compose.ui.window.rememberWindowState
 import kotlinx.coroutines.delay
 import org.jetbrains.skia.Image
@@ -156,7 +153,9 @@ private fun runApp(
         link.setProximity(on)
     }
     val icon = remember { appIcon() }
-    val tray = rememberTrayState()
+    val tray = remember { pl.sinusoide.sinuschat.desktop.ui.AppTray() }
+    var trayMenuAt by remember { mutableStateOf<java.awt.Point?>(null) }
+    var settingsRequest by remember { mutableStateOf(0) }
     val savedWindow = remember { link.savedWindow?.takeIf { it.visibleOn(screenBounds()) } }
     val windowState = rememberWindowState(
         placement = if (savedWindow?.maximized == true) WindowPlacement.Maximized else WindowPlacement.Floating,
@@ -200,26 +199,61 @@ private fun runApp(
         exitApplication()
     }
 
-    Tray(
-        icon = icon,
-        state = tray,
-        tooltip = "SinusChat",
-        onAction = {
+    pl.sinusoide.sinuschat.desktop.ui.AppTrayIcon(
+        tray, icon, "SinusChat",
+        onOpen = {
             reveal()
             openRequest = lastNotified
         },
-        menu = {
-            Item(runStrings.trayOpen, onClick = { reveal() })
-            Item(runStrings.trayQuit, onClick = quit)
-        }
+        onMenu = { trayMenuAt = it }
     )
+    trayMenuAt?.let { at ->
+        val profile by link.profile.collectAsState()
+        val linkState by link.state.collectAsState()
+        val prefs by link.notifyPrefs.collectAsState()
+        val appLocked by lock.locked.collectAsState()
+        val photo = pl.sinusoide.sinuschat.desktop.ui.chat.rememberAvatar(
+            store, "", if (profile?.avatar?.isNotEmpty() == true) pl.sinusoide.sinuschat.link.LinkFrame.AVATAR_ME else ""
+        )
+        val now = System.currentTimeMillis()
+        val muted = now < prefs.mutedUntil
+        val status = when {
+            muted -> runStrings.trayMuted(
+                java.time.Instant.ofEpochMilli(prefs.mutedUntil).atZone(java.time.ZoneId.systemDefault()).toLocalTime()
+                    .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+            )
+            linkState is LinkState.Connected -> runStrings.trayConnected((linkState as LinkState.Connected).phoneName)
+            linkState is LinkState.Searching -> runStrings.traySearching
+            else -> runStrings.trayPairing
+        }
+        val items = buildList {
+            add(pl.sinusoide.sinuschat.desktop.ui.TrayMenuItem("ic_chat", runStrings.trayOpen) { reveal() })
+            if (muted) add(pl.sinusoide.sinuschat.desktop.ui.TrayMenuItem("ic_notifications", runStrings.trayUnmute) {
+                link.updateNotify { it.copy(mutedUntil = 0L) }
+            }) else add(pl.sinusoide.sinuschat.desktop.ui.TrayMenuItem("ic_notifications_off", runStrings.trayMute) {
+                link.updateNotify { it.copy(mutedUntil = System.currentTimeMillis() + 3_600_000L) }
+            })
+            if (lockConfig.hasPin && !appLocked) add(pl.sinusoide.sinuschat.desktop.ui.TrayMenuItem("ic_lock", runStrings.trayLock) { lock.lockNow() })
+            add(pl.sinusoide.sinuschat.desktop.ui.TrayMenuItem("ic_settings", runStrings.traySettings) {
+                reveal()
+                settingsRequest++
+            })
+            add(pl.sinusoide.sinuschat.desktop.ui.TrayMenuItem("ic_leave", runStrings.trayQuit, danger = true) { quit() })
+        }
+        SinusTheme {
+            pl.sinusoide.sinuschat.desktop.ui.TrayMenu(
+                at, profile?.name?.ifBlank { null } ?: "SinusChat", profile?.color?.ifBlank { null }, photo,
+                status, linkState is LinkState.Connected && !muted, items
+            ) { trayMenuAt = null }
+        }
+    }
 
     val closeRequest = {
         if (canHide && link.notifyPrefs.value.background && link.setup.value.done) {
             shown = false
             lock.onHidden()
             if (!link.notifyPrefs.value.backgroundHint) {
-                tray.sendNotification(Notification(runStrings.hintTitle, runStrings.hintText, Notification.Type.None))
+                tray.notify(runStrings.hintTitle, runStrings.hintText)
                 link.updateNotify { it.copy(backgroundHint = true) }
             }
         } else {
@@ -326,15 +360,17 @@ private fun runApp(
             window.toFront()
             window.requestFocus()
             val cs = pl.sinusoide.sinuschat.desktop.i18n.CallStrings.of(AppLanguage.effective(link.setup.value.language).chat)
-            if (!focused) tray.sendNotification(Notification(c.name, if (c.video) cs.incomingVideo else cs.incomingVoice, Notification.Type.None))
+            if (!focused) tray.notify(c.name, if (c.video) cs.incomingVideo else cs.incomingVoice)
         }
         val startInSettings = remember { settingsMemo }
         val body: @Composable () -> Unit = {
             App(link, store, lock, focused, updater, quit, startInSettings, { settingsMemo = it }, proximity = proximity, proximitySetup = proximitySetup, testNotify = { title, body ->
-                tray.sendNotification(Notification(title, body, Notification.Type.None))
-            }) { conv, title, body ->
-                lastNotified = conv
-                tray.sendNotification(Notification(title, body, Notification.Type.None))
+                tray.notify(title, body)
+            }, settingsRequest = settingsRequest) { conv, title, body ->
+                if (System.currentTimeMillis() >= link.notifyPrefs.value.mutedUntil) {
+                    lastNotified = conv
+                    tray.notify(title, body)
+                }
             }
         }
         SinusTheme {
@@ -397,6 +433,7 @@ fun App(
     quit: () -> Unit = {},
     startInSettings: Boolean = false,
     onSettingsOpen: (Boolean) -> Unit = {},
+    settingsRequest: Int = 0,
     proximity: pl.sinusoide.sinuschat.desktop.security.ProximityGuard? = null,
     proximitySetup: pl.sinusoide.sinuschat.desktop.security.ProximitySetupFlow? = null,
     testNotify: (title: String, body: String) -> Unit = { _, _ -> },
@@ -406,6 +443,7 @@ fun App(
     val theme by link.theme.collectAsState()
     val locked by lock.locked.collectAsState()
     var settingsOpen by remember { mutableStateOf(startInSettings) }
+    LaunchedEffect(settingsRequest) { if (settingsRequest > 0) settingsOpen = true }
     LaunchedEffect(settingsOpen) { onSettingsOpen(settingsOpen) }
     LaunchedEffect(theme) { SinusColors.palette = Themes.of(theme) }
     val safetyPrompts by link.safetyPrompts.collectAsState()
