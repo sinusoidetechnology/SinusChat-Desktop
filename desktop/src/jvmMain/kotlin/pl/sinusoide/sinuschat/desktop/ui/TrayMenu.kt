@@ -215,20 +215,37 @@ private fun TrayRow(item: TrayMenuItem, onDismiss: () -> Unit) {
 private fun place(at: Point, width: Dp, height: Dp): WindowPosition {
     val w = width.value.toInt()
     val h = height.value.toInt()
-    val screen = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices
-        .map { it.defaultConfiguration }
-        .firstOrNull { it.bounds.contains(at) }
-    val bounds = screen?.let { gc ->
-        val b = gc.bounds
-        val ins = java.awt.Toolkit.getDefaultToolkit().getScreenInsets(gc)
-        java.awt.Rectangle(b.x + ins.left, b.y + ins.top, b.width - ins.left - ins.right, b.height - ins.top - ins.bottom)
-    }
-    var x = at.x - w + 8
-    var y = at.y - h + 8
-    if (bounds != null) {
-        if (y < bounds.y) y = at.y - 8
-        x = x.coerceIn(bounds.x, bounds.x + bounds.width - w)
-        y = y.coerceIn(bounds.y, bounds.y + bounds.height - h)
+    val configs = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices.map { it.defaultConfiguration }
+    val pointer = runCatching { java.awt.MouseInfo.getPointerInfo()?.location }.getOrNull()
+    val p = listOfNotNull(pointer, at).firstOrNull { pt -> configs.any { it.bounds.contains(pt) } } ?: pointer ?: at
+    val gc = configs.firstOrNull { it.bounds.contains(p) }
+        ?: java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice.defaultConfiguration
+    val b = gc.bounds
+    val ins = java.awt.Toolkit.getDefaultToolkit().getScreenInsets(gc)
+    val left = b.x + ins.left
+    val top = b.y + ins.top
+    val right = b.x + b.width - ins.right
+    val bottom = b.y + b.height - ins.bottom
+    val gap = 4
+    val x: Int
+    val y: Int
+    when {
+        ins.left > maxOf(ins.right, ins.top, ins.bottom) -> {
+            x = left + gap
+            y = (p.y - h / 2).coerceIn(top, bottom - h)
+        }
+        ins.right > maxOf(ins.left, ins.top, ins.bottom) -> {
+            x = right - w - gap
+            y = (p.y - h / 2).coerceIn(top, bottom - h)
+        }
+        ins.top > ins.bottom -> {
+            x = (p.x - w / 2).coerceIn(left, right - w)
+            y = top + gap
+        }
+        else -> {
+            x = (p.x - w / 2).coerceIn(left, right - w)
+            y = bottom - h - gap
+        }
     }
     return WindowPosition(x.dp, y.dp)
 }
