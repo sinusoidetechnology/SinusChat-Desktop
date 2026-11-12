@@ -144,6 +144,8 @@ fun TrayMenu(
             onDispose { window.removeWindowFocusListener(listener) }
         }
         LaunchedEffect(Unit) {
+            val p = placePoint(at, window.width, window.height)
+            window.setLocation(p.x, p.y)
             window.toFront()
             window.requestFocus()
         }
@@ -213,8 +215,11 @@ private fun TrayRow(item: TrayMenuItem, onDismiss: () -> Unit) {
 }
 
 private fun place(at: Point, width: Dp, height: Dp): WindowPosition {
-    val w = width.value.toInt()
-    val h = height.value.toInt()
+    val p = placePoint(at, width.value.toInt(), height.value.toInt())
+    return WindowPosition(p.x.dp, p.y.dp)
+}
+
+private fun placePoint(at: Point, w: Int, h: Int): Point {
     val configs = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices.map { it.defaultConfiguration }
     val pointer = runCatching { java.awt.MouseInfo.getPointerInfo()?.location }.getOrNull()
     val p = listOfNotNull(pointer, at).firstOrNull { pt -> configs.any { it.bounds.contains(pt) } } ?: pointer ?: at
@@ -247,5 +252,5 @@ private fun place(at: Point, width: Dp, height: Dp): WindowPosition {
             y = bottom - h - gap
         }
     }
-    return WindowPosition(x.dp, y.dp)
+    return Point(x, y)
 }

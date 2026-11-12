@@ -169,6 +169,7 @@ private const val CROSS = "M9.4,16.5L12,13.9l2.6,2.6L16,15.1l-2.6-2.6L16,9.9L14.
 fun BinDraw(ink: Color, done: Boolean, modifier: Modifier = Modifier) {
     val ms by rememberElapsedMs()
     val doneAt = remember { floatArrayOf(-1f) }
+    val finished = androidx.compose.runtime.rememberUpdatedState(done)
     Spacer(modifier.drawWithCache {
         val bin = parse(BIN)
         val cross = parse(CROSS)
@@ -184,7 +185,7 @@ fun BinDraw(ink: Color, done: Boolean, modifier: Modifier = Modifier) {
                 withTransform({ scale(s, s, content.center) }) {
                     drawPath(bin, ink.copy(alpha = ink.alpha * appear(t)))
                 }
-                if (done && doneAt[0] < 0f) doneAt[0] = t
+                if (finished.value && doneAt[0] < 0f) doneAt[0] = t
                 val at = doneAt[0]
                 if (at >= 0f) {
                     val k1 = pen.transform(Motion.span(t - at, 0f, 450f))
