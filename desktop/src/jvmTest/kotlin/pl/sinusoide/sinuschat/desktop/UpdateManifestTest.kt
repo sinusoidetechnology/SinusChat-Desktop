@@ -18,6 +18,19 @@ class UpdateManifestTest {
     private val pair: KeyPair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
     private val pub = Base64.getEncoder().encodeToString(pair.public.encoded)
     private val sha = "a".repeat(64)
+    private val bc = org.bouncycastle.jce.provider.BouncyCastleProvider()
+    private val pqPair: KeyPair = KeyPairGenerator.getInstance("ML-DSA-65", bc).generateKeyPair()
+    private val pqPub = Base64.getEncoder().encodeToString(pqPair.public.encoded)
+
+    private fun pqSign(data: ByteArray, key: KeyPair = pqPair): String {
+        val s = Signature.getInstance("ML-DSA", bc)
+        s.initSign(key.private)
+        s.update(data)
+        return Base64.getEncoder().encodeToString(s.sign())
+    }
+
+    private fun parse(data: ByteArray, sig: String = sign(data), pq: String = pqSign(data)) =
+        UpdateManifests.parse(data, sig, pq, pub, pqPub)
 
     private fun sign(data: ByteArray, key: KeyPair = pair): String {
         val s = Signature.getInstance("Ed25519")
@@ -36,7 +49,7 @@ class UpdateManifestTest {
     @Test
     fun acceptsSignedManifest() {
         val data = manifest()
-        val m = assertNotNull(UpdateManifests.parse(data, sign(data), pub))
+        val m = assertNotNull(parse(data))
         assertEquals("1.1", m.version)
         assertEquals(2, m.packages.size)
     }
@@ -46,28 +59,31 @@ class UpdateManifestTest {
         val data = manifest()
         val sig = sign(data)
         val changed = String(data).replace("1.1", "9.9").toByteArray()
-        assertNull(UpdateManifests.parse(changed, sig, pub))
+        assertNull(parse(changed, sig, pqSign(data)))
     }
 
     @Test
     fun rejectsOtherKey() {
         val other = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
         val data = manifest()
-        assertNull(UpdateManifests.parse(data, sign(data, other), pub))
+        assertNull(parse(data, sign(data, other)))
+        val otherPq = KeyPairGenerator.getInstance("ML-DSA-65", bc).generateKeyPair()
+        assertNull(parse(data, pq = pqSign(data, otherPq)))
+        assertNull(parse(data, pq = ""))
     }
 
     @Test
     fun rejectsOtherAppAndBadVersion() {
         val a = manifest(app = "SinusChat")
-        assertNull(UpdateManifests.parse(a, sign(a), pub))
+        assertNull(parse(a))
         val b = manifest(version = "1.1-beta")
-        assertNull(UpdateManifests.parse(b, sign(b), pub))
+        assertNull(parse(b))
     }
 
     @Test
     fun dropsInsecurePackages() {
         val data = manifest(url = "http://sinusoide.pl/a.msi")
-        val m = assertNotNull(UpdateManifests.parse(data, sign(data), pub))
+        val m = assertNotNull(parse(data))
         assertNull(m.packages["windows-x64"])
         assertNotNull(m.packages["linux-x64-deb"])
     }
@@ -90,7 +106,7 @@ class UpdateManifestTest {
         assertEquals(listOf("mac-arm64", "mac-x64"), UpdateManifests.platformKeys("Mac OS X", "aarch64"))
         assertEquals(listOf("linux-x64-rpm", "linux-x64-deb"), UpdateManifests.platformKeys("Linux", "amd64", hasDpkg = false, hasRpm = true))
         val data = manifest()
-        val m = assertNotNull(UpdateManifests.parse(data, sign(data), pub))
+        val m = assertNotNull(parse(data))
         assertNotNull(UpdateManifests.packageFor(m, listOf("linux-x64-rpm", "linux-x64-deb")))
         assertNull(UpdateManifests.packageFor(m, listOf("mac-arm64")))
     }
@@ -105,7 +121,8 @@ class UpdateManifestTest {
     fun releaseManifestMatchesEmbeddedKey() {
         val json = File("build/update/desktop-latest.json")
         val sig = File("build/update/desktop-latest.json.sig")
-        if (!json.exists() || !sig.exists()) return
-        assertNotNull(UpdateManifests.parse(json.readBytes(), sig.readText()))
+        val pq = File("build/update/desktop-latest.json.pqsig")
+        if (!json.exists() || !sig.exists() || !pq.exists()) return
+        assertNotNull(UpdateManifests.parse(json.readBytes(), sig.readText(), pq.readText()))
     }
 }

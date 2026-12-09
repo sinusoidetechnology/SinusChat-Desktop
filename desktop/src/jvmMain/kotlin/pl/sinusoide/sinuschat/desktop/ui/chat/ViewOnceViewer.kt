@@ -108,7 +108,7 @@ fun ViewOnceViewer(store: ChatStore, m: ChatMessage, onClose: () -> Unit) {
         val img = image
         val err = error
         when {
-            img != null -> Image(img, null, Modifier.fillMaxSize().padding(24.dp), contentScale = ContentScale.Fit)
+            img != null -> ZoomableImage(img, Modifier.fillMaxSize().padding(24.dp))
             err != null -> Text(err, color = Color.White, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(32.dp))
             else -> pl.sinusoide.sinuschat.desktop.ui.anim.SineRing(null, Modifier.size(76.dp), color = Color.White, disc = Color.Transparent)
         }

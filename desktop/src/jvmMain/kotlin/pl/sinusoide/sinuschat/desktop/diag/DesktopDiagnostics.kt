@@ -177,7 +177,7 @@ object DesktopDiagnostics {
             }
         }.getOrDefault("?")
         val lines = mutableListOf(
-            "${PhoneLink.APP_NAME} ($CODENAME)",
+            "${PhoneLink.APP_NAME} (build ${pl.sinusoide.sinuschat.desktop.AppVersion.build}, $CODENAME)",
             "Urządzenie: ${deviceName()}",
             "System: ${osName()} (${System.getProperty("os.arch", "?")})",
             "Java: ${System.getProperty("java.runtime.version", System.getProperty("java.version", "?"))}",

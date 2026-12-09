@@ -15,18 +15,18 @@ import kotlinx.coroutines.delay
 import pl.sinusoide.sinuschat.desktop.ui.SinusColors
 import pl.sinusoide.sinuschat.desktop.ui.SinusTheme
 import pl.sinusoide.sinuschat.desktop.ui.Themes
-import pl.sinusoide.sinuschat.desktop.ui.xp.XpWindow
-import pl.sinusoide.sinuschat.desktop.ui.xp.usableBounds
+import pl.sinusoide.sinuschat.desktop.ui.aero.AeroWindow
+import pl.sinusoide.sinuschat.desktop.ui.aero.usableBounds
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-class XpWindowLiveTest {
+class AeroWindowLiveTest {
 
     @Test
     fun shapeAndMaximize() {
-        if (System.getenv("SINUSCHAT_XP_LIVE") == null) return
+        if (System.getenv("SINUSCHAT_AERO_LIVE") == null) return
         val log = StringBuilder()
         var shaped = false
         var undecorated = false
@@ -38,7 +38,7 @@ class XpWindowLiveTest {
             val state = rememberWindowState(size = DpSize(520.dp, 320.dp))
             Window(onCloseRequest = ::exitApplication, undecorated = true, state = state, title = "SinusChat", icon = appIcon()) {
                 SinusTheme {
-                    XpWindow("SinusChat", appIcon(), state, true, {}) {
+                    AeroWindow("SinusChat", appIcon(), state, true, {}) {
                         Box(Modifier.fillMaxSize().background(SinusColors.backgroundSolid))
                     }
                 }
@@ -60,8 +60,8 @@ class XpWindowLiveTest {
         }
         SinusColors.palette = Themes.dark
         log.append("shaped=$shaped undecorated=$undecorated usable=$usable maxed=$maxed shapeWhenMax=$shapeWhenMax")
-        File("build/preview/xp").mkdirs()
-        File("build/preview/xp/live.txt").writeText(log.toString())
+        File("build/preview/aero").mkdirs()
+        File("build/preview/aero/live.txt").writeText(log.toString())
         assertTrue(shaped)
         assertTrue(undecorated)
         assertEquals(false, shapeWhenMax)

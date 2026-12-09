@@ -1,5 +1,6 @@
 package pl.sinusoide.sinuschat.desktop
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -157,6 +158,99 @@ class ScreenPreviewTest {
         link(store).frameListener?.invoke(LinkFrame.PhoneState(true))
         render("chat-locked", listOf(300)) {
             MainScreen(LinkState.Connected("Pixel 8"), store, AppLanguage.PL, false, {}, {})
+        }
+    }
+
+    @Test
+    fun renderGroups() {
+        if (System.getenv("SINUSCHAT_INSTALLER_ART") == null) return
+        val store = sampleStore()
+        val link = link(store)
+        val group = "g_team"
+        val me = "e".repeat(64)
+        val ania = "a".repeat(64)
+        val bartek = "b".repeat(64)
+        val kuba = "c".repeat(64)
+        val now = System.currentTimeMillis()
+        link.frameListener?.invoke(LinkFrame.GroupInfo(
+            group, "Projekt SinusChat", "#3FB97A", me,
+            listOf(
+                pl.sinusoide.sinuschat.link.GroupMemberInfo(me, "Błażej", "#5288C1", admin = true),
+                pl.sinusoide.sinuschat.link.GroupMemberInfo(ania, "Ania", "#E0578B"),
+                pl.sinusoide.sinuschat.link.GroupMemberInfo(bartek, "Bartek", "#E67E22", admin = true),
+                pl.sinusoide.sinuschat.link.GroupMemberInfo(kuba, "Kuba", "#9B59B6")
+            ),
+            active = 2, admin = true, createdBy = me
+        ))
+        link.frameListener?.invoke(LinkFrame.GroupCallState(
+            group, true, false, ania, now - 60_000, listOf(ania, bartek), mapOf(ania to "Ania", bartek to "Bartek"), "Projekt SinusChat"
+        ))
+        store.open(group)
+        link.frameListener?.invoke(LinkFrame.Messages(group, listOf(
+            ChatMessage("g1", group, ania, senderName = "Ania", text = "Dzwonię na chwilę, kto może?", at = now - 70_000),
+            ChatMessage("g2", group, bartek, senderName = "Bartek", text = "Ja już jestem", at = now - 50_000),
+            ChatMessage("g3", group, me, mine = true, text = "Zaraz dołączę z komputera", at = now - 20_000, status = "read")
+        ), LinkFrame.MODE_LATEST, more = false))
+        Thread.sleep(400)
+        val chat = store.chats.value.first { it.id == group }
+        val cs = pl.sinusoide.sinuschat.desktop.i18n.CallStrings.of(AppLanguage.PL.chat)
+        val gs = pl.sinusoide.sinuschat.desktop.i18n.GroupStrings.of(AppLanguage.PL.chat)
+        render("groups-chat", listOf(400)) {
+            MainScreen(LinkState.Connected("Pixel 8"), store, AppLanguage.PL, false, {}, {})
+        }
+        render("groups-panel", listOf(500)) {
+            Box(Modifier.fillMaxSize()) {
+                MainScreen(LinkState.Connected("Pixel 8"), store, AppLanguage.PL, false, {}, {})
+                pl.sinusoide.sinuschat.desktop.ui.chat.GroupPanel(store, chat, group, {}, {}, {}, {})
+            }
+        }
+        render("groups-incoming", listOf(300)) {
+            Box(Modifier.fillMaxSize().then(Modifier)) {
+                MainScreen(LinkState.Connected("Pixel 8"), store, AppLanguage.PL, false, {}, {})
+                Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0x99000000))) {
+                    pl.sinusoide.sinuschat.desktop.ui.call.IncomingGroupCard(
+                        store, pl.sinusoide.sinuschat.desktop.call.GroupCallManager.Ring(group, "Projekt SinusChat", "Ania", false, 0L), cs, gs
+                    )
+                }
+            }
+        }
+        render("groups-call", listOf(300)) {
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF0E1218))) {
+                pl.sinusoide.sinuschat.desktop.ui.call.ActiveGroupCall(
+                    store,
+                    pl.sinusoide.sinuschat.desktop.call.GroupCallManager.GroupCallUi(
+                        "x", group, "Projekt SinusChat", false, pl.sinusoide.sinuschat.desktop.call.GroupCallManager.Phase.ACTIVE, me,
+                        tiles = listOf(
+                            pl.sinusoide.sinuschat.desktop.call.GroupCallManager.Tile(ania, "Ania", true, false, false),
+                            pl.sinusoide.sinuschat.desktop.call.GroupCallManager.Tile(bartek, "Bartek", true, false, false),
+                            pl.sinusoide.sinuschat.desktop.call.GroupCallManager.Tile(kuba, "Kuba", false, false, false)
+                        ),
+                        waiting = false, connectedAt = now - 95_000
+                    ),
+                    cs, gs
+                )
+            }
+        }
+        store.close()
+    }
+
+    @Test
+    fun renderChatAero() {
+        if (System.getenv("SINUSCHAT_INSTALLER_ART") == null) return
+        val store = sampleStore()
+        pl.sinusoide.sinuschat.desktop.ui.SinusColors.palette = pl.sinusoide.sinuschat.desktop.ui.Themes.retro
+        try {
+            render("aero/chat", listOf(400)) {
+                pl.sinusoide.sinuschat.desktop.ui.aero.AeroFrame(
+                    true, false,
+                    caption = { pl.sinusoide.sinuschat.desktop.ui.aero.AeroCaption("SinusChat", appIcon(), true, false, {}, {}, {}) }
+                ) {
+                    MainScreen(LinkState.Connected("Pixel 8"), store, AppLanguage.PL, false, {}, {})
+                }
+            }
+        } finally {
+            pl.sinusoide.sinuschat.desktop.ui.SinusColors.palette = pl.sinusoide.sinuschat.desktop.ui.Themes.dark
+            store.close()
         }
     }
 

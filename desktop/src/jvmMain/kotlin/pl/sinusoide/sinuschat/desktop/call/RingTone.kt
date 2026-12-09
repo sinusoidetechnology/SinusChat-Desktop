@@ -48,13 +48,25 @@ class RingTone {
         }
 
         fun decodedLength(name: String): Int = load(name)?.data?.size ?: 0
+
+        fun notifSound(key: String): String = if (key == "kropla") "sc_notif_kropla" else "sc_notif_fala"
+
+        private val alert = RingTone()
+
+        fun notification(key: String, volume: Int) {
+            alert.sound(notifSound(key), volume, loop = false, maxMs = 4000L)
+        }
     }
 
     @Volatile private var thread: Thread? = null
 
     fun start(kind: Kind, ring: String = "", volume: Int = -1) {
+        sound(soundFor(kind, ring), volume, loop = true, maxMs = 0L)
+    }
+
+    fun sound(name: String, volume: Int, loop: Boolean, maxMs: Long) {
         stop()
-        val t = Thread({ play(soundFor(kind, ring), gain(volume)) }, "call-tone").apply { isDaemon = true }
+        val t = Thread({ play(name, gain(volume), loop, maxMs) }, "call-tone").apply { isDaemon = true }
         thread = t
         t.start()
     }
@@ -65,7 +77,7 @@ class RingTone {
         t.interrupt()
     }
 
-    private fun play(name: String, gain: Float) {
+    private fun play(name: String, gain: Float, loop: Boolean, maxMs: Long) {
         if (gain <= 0f) return
         val pcm = load(name) ?: return
         val data = scaled(pcm.data, gain)
@@ -77,15 +89,19 @@ class RingTone {
         try {
             line.start()
             val chunk = (pcm.format.frameSize * (pcm.format.sampleRate / 20).toInt()).coerceAtLeast(pcm.format.frameSize)
-            while (thread === Thread.currentThread()) {
+            val until = if (maxMs > 0) System.currentTimeMillis() + maxMs else Long.MAX_VALUE
+            var first = true
+            while (thread === Thread.currentThread() && (first || loop)) {
+                first = false
                 var off = 0
                 while (off < data.size) {
-                    if (thread !== Thread.currentThread()) return
+                    if (thread !== Thread.currentThread() || System.currentTimeMillis() > until) return
                     val n = minOf(chunk, data.size - off)
                     line.write(data, off, n)
                     off += n
                 }
             }
+            if (thread === Thread.currentThread()) line.drain()
         } catch (_: Exception) {
         } finally {
             runCatching { line.stop() }

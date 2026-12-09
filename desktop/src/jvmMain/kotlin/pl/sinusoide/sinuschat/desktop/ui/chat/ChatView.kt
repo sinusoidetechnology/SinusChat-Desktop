@@ -71,6 +71,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draganddrop.DragAndDropEvent
 import androidx.compose.ui.draganddrop.DragAndDropTarget
 import androidx.compose.ui.draganddrop.awtTransferable
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
@@ -225,6 +226,17 @@ fun ChatView(store: ChatStore, chat: ChatSummary?, convId: String, focused: Bool
     val loadingOlder by store.loadingOlder.collectAsState()
     val typing by store.typing.collectAsState()
     val chats by store.chats.collectAsState()
+    val shieldState by store.shield.collectAsState()
+    val peerSecure = (chats.firstOrNull { it.id == convId } ?: chat)?.secure == true
+    val secureChat = peerSecure || shieldState.captureBlock
+    androidx.compose.runtime.DisposableEffect(peerSecure, convId) {
+        if (peerSecure) pl.sinusoide.sinuschat.desktop.security.ScreenshotWatcher.watch(convId)
+        onDispose { pl.sinusoide.sinuschat.desktop.security.ScreenshotWatcher.unwatch(convId) }
+    }
+    androidx.compose.runtime.DisposableEffect(secureChat) {
+        if (secureChat) pl.sinusoide.sinuschat.desktop.security.CaptureShield.acquire()
+        onDispose { if (secureChat) pl.sinusoide.sinuschat.desktop.security.CaptureShield.release() }
+    }
     val isGroup = chat?.isGroup ?: false
     val title = chat?.title?.ifBlank { null } ?: if (isGroup) s.group else s.contact
     var replyTo by remember(convId) { mutableStateOf<ChatMessage?>(null) }
@@ -265,6 +277,21 @@ fun ChatView(store: ChatStore, chat: ChatSummary?, convId: String, focused: Bool
     var pinsOpen by remember(convId) { mutableStateOf(false) }
     var jumpTarget by remember(convId) { mutableStateOf<String?>(null) }
     var profileOpen by remember(convId) { mutableStateOf(false) }
+    LaunchedEffect(convId) { store.themes.request(convId) }
+    val themeInfo by store.themes.info.collectAsState()
+    val themeCustom by store.themes.custom.collectAsState()
+    val themeImage = remember(themeInfo[convId], themeCustom[convId]) { store.themes.image(convId) }
+    val themeId = themeInfo[convId]?.id.orEmpty()
+    val themeTintColor = remember(themeId, themeImage) { themeImage?.let { themeTint(themeId, it) } }
+    val chatPal = remember(themeId, themeTintColor, SinusColors.palette) { chatPalette(themeId, themeTintColor) }
+    LaunchedEffect(convId, isGroup) {
+        if (!isGroup) return@LaunchedEffect
+        while (true) {
+            store.groups.request(convId)
+            store.groupCalls.query(convId)
+            delay(15_000L)
+        }
+    }
     var contactSheet by remember(convId) { mutableStateOf<ContactSheet?>(null) }
     var chatSearch by remember(convId) { mutableStateOf<String?>(null) }
     val cs = remember(s) { pl.sinusoide.sinuschat.desktop.i18n.ContactStrings.of(s) }
@@ -420,7 +447,9 @@ fun ChatView(store: ChatStore, chat: ChatSummary?, convId: String, focused: Bool
                         }
                     )
                 } else {
-                    ChatHeader(store, title, chat, convId, isGroup, acts.pinnedTitle, { if (!isGroup && chat != null) profileOpen = true }) { pinsOpen = true }
+                    androidx.compose.runtime.CompositionLocalProvider(LocalChatTint provides themeTintColor) {
+                        ChatHeader(store, title, chat, convId, isGroup, acts.pinnedTitle, { if (chat != null) profileOpen = true }) { pinsOpen = true }
+                    }
                 }
             }
             Box(
@@ -430,13 +459,16 @@ fun ChatView(store: ChatStore, chat: ChatSummary?, convId: String, focused: Bool
                 }
             ) {
                 val typingName = typing[convId]
-                MessageList(
-                    store, found ?: shownMessages, isGroup, peerColors, hasMore, loadingOlder, locale, typingName != null, picker,
-                    store::loadOlder, { replyTo = it }, { if (it.viewOnce) viewOnce = it else viewing = it },
-                    jumpTarget
-                ) { found ->
-                    jumpTarget = null
-                    if (!found) store.emit(ChatEvent.Info(acts.pinnedMissing))
+                themeImage?.let { ChatThemeBackdrop(themeId, it, Modifier.matchParentSize()) }
+                androidx.compose.runtime.CompositionLocalProvider(LocalChatPalette provides chatPal) {
+                    MessageList(
+                        store, found ?: shownMessages, isGroup, peerColors, hasMore, loadingOlder, locale, typingName != null, picker,
+                        store::loadOlder, { replyTo = it }, { if (it.viewOnce) viewOnce = it else viewing = it },
+                        jumpTarget
+                    ) { found ->
+                        jumpTarget = null
+                        if (!found) store.emit(ChatEvent.Info(acts.pinnedMissing))
+                    }
                 }
                 if (found != null && found.isEmpty()) {
                     Text(
@@ -444,6 +476,19 @@ fun ChatView(store: ChatStore, chat: ChatSummary?, convId: String, focused: Bool
                         modifier = Modifier.align(Alignment.Center).clip(RoundedCornerShape(16.dp)).background(SinusColors.surface)
                             .padding(horizontal = 18.dp, vertical = 10.dp)
                     )
+                }
+                val themeAsk = themeInfo[convId]?.incoming?.ifBlank { null }
+                val lastThemeAsk = rememberLast(themeAsk)
+                Reveal(
+                    visible = themeAsk != null,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp, start = 16.dp, end = 16.dp),
+                    enter = Anim.toastIn,
+                    exit = Anim.toastOut
+                ) {
+                    lastThemeAsk?.let {
+                        val chatStrings = LocalChatStrings.current
+                        ThemeRequestCard(store, convId, title, it, remember(chatStrings) { pl.sinusoide.sinuschat.desktop.i18n.ChatThemeStrings.of(chatStrings) })
+                    }
                 }
                 val trOffers by store.trOffers.collectAsState()
                 val offer = trOffers[convId]
@@ -476,7 +521,7 @@ fun ChatView(store: ChatStore, chat: ChatSummary?, convId: String, focused: Bool
                     lastUndo?.let { UndoBar(it, ::undoDelete) }
                 }
                 DustOverlay(dust, Modifier.matchParentSize().clipToBounds())
-                val reacting = picker.reactFor?.let { byId[it] }?.takeIf { !isGroup && store.canChange(it) }
+                val reacting = picker.reactFor?.let { byId[it] }?.takeIf { store.canChange(it) }
                 val lastReacting = rememberLast(reacting)
                 Reveal(
                     visible = reacting != null,
@@ -512,7 +557,9 @@ fun ChatView(store: ChatStore, chat: ChatSummary?, convId: String, focused: Bool
                     lastMore?.let { MoreMenu(it) { moreOpen = false } }
                 }
             }
-            Composer(store, convId, isGroup, replyTo) { replyTo = null }
+            androidx.compose.runtime.CompositionLocalProvider(LocalChatTint provides themeTintColor) {
+                Composer(store, convId, isGroup, replyTo) { replyTo = null }
+            }
         }
         AnimatedVisibility(visible = dragging, enter = fadeIn(tween(150)), exit = fadeOut(tween(150))) { DropHint() }
 
@@ -521,6 +568,27 @@ fun ChatView(store: ChatStore, chat: ChatSummary?, convId: String, focused: Bool
         val lastSendOffer = rememberLast(sendOffer)
         Reveal(visible = sendOffer != null, modifier = Modifier.matchParentSize(), enter = fadeIn(tween(200)), exit = fadeOut(tween(160))) {
             lastSendOffer?.let { o -> TranslateSendDialog(o, onTranslated = { store.chooseSend(o, true) }, onOriginal = { store.chooseSend(o, false) }) { store.cancelSend(o) } }
+        }
+
+        val groupChat = chat?.takeIf { isGroup }
+        AnimatedVisibility(
+            visible = profileOpen && groupChat != null,
+            enter = fadeIn(tween(180)) + androidx.compose.animation.slideInHorizontally(tween(260, easing = Motion.enter)) { it / 6 },
+            exit = fadeOut(tween(160)) + androidx.compose.animation.slideOutHorizontally(tween(200)) { it / 8 }
+        ) {
+            val shownGroup = rememberLast(groupChat)
+            if (shownGroup != null) {
+                GroupPanel(
+                    store, shownGroup, convId,
+                    onClose = { profileOpen = false },
+                    onSearch = {
+                        profileOpen = false
+                        chatSearch = ""
+                    },
+                    onJump = { jumpTarget = it },
+                    onOpenMedia = { viewing = it }
+                )
+            }
         }
 
         val panelChat = chat?.takeIf { !isGroup }
@@ -677,12 +745,12 @@ private fun ChatHeader(
     val image = rememberAvatar(store, convId, chat?.avatarKey ?: convId)
     Column(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().height(60.dp).background(SinusColors.surface).padding(start = 16.dp, end = 12.dp),
+            Modifier.fillMaxWidth().height(60.dp).themeBar(LocalChatTint.current, false).padding(start = 16.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
                 Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-                    .then(if (!isGroup) Modifier.clickable(onClick = onProfile).pointerHoverIcon(PointerIcon.Hand) else Modifier)
+                    .clickable(onClick = onProfile).pointerHoverIcon(PointerIcon.Hand)
                     .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -700,7 +768,12 @@ private fun ChatHeader(
                         kotlinx.coroutines.delay(30_000L)
                     }
                 }
+                val gs = pl.sinusoide.sinuschat.desktop.i18n.GroupStrings.of(s)
+                val groupInfo by store.groups.info.collectAsState()
+                val group = groupInfo[convId]
                 val (sub, color) = when {
+                    isGroup && group != null && group.active > 0 -> gs.online(group.active) to SinusColors.active
+                    isGroup && group != null -> gs.members(group.members.size) to SinusColors.textSecondary
                     isGroup -> s.group to SinusColors.textSecondary
                     chat?.online == true -> s.online to SinusColors.active
                     lastSeen > 0L -> s.lastSeenAgo(now - lastSeen) to SinusColors.textSecondary
@@ -714,17 +787,66 @@ private fun ChatHeader(
                 }
             }
             }
+            val cs = pl.sinusoide.sinuschat.desktop.i18n.CallStrings.of(s)
             if (!isGroup) {
-                val cs = pl.sinusoide.sinuschat.desktop.i18n.CallStrings.of(s)
                 HeaderCallButton("ic_normal_call", cs.voiceCall) { store.calls.start(convId, title, false) }
                 Spacer(Modifier.width(4.dp))
                 HeaderCallButton("ic_call_video_on", cs.videoCall) { store.calls.start(convId, title, true) }
                 Spacer(Modifier.width(4.dp))
+            } else {
+                val groupInfo by store.groups.info.collectAsState()
+                val group = groupInfo[convId]
+                val canCall = group == null || group.admin || group.rights.callGroup
+                if (canCall) {
+                    HeaderCallButton("ic_normal_call", cs.voiceCall) { startGroupCall(store, convId, title, false) }
+                    Spacer(Modifier.width(4.dp))
+                    HeaderCallButton("ic_call_video_on", cs.videoCall) { startGroupCall(store, convId, title, true) }
+                    Spacer(Modifier.width(4.dp))
+                }
             }
             HeaderCallButton("ic_pin", pinsLabel, onPins)
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(SinusColors.border))
+        if (isGroup) GroupCallBar(store, convId, title)
     }
+}
+
+internal fun startGroupCall(store: ChatStore, convId: String, title: String, video: Boolean) {
+    if (store.calls.state.value != null) return
+    store.groupCalls.join(convId, title, video)
+}
+
+@Composable
+private fun GroupCallBar(store: ChatStore, convId: String, title: String) {
+    val running by store.groupCalls.running.collectAsState()
+    val mine by store.groupCalls.state.collectAsState()
+    val call = running[convId]?.takeIf { it.active && it.members.isNotEmpty() } ?: return
+    if (mine?.conv == convId) return
+    val gs = pl.sinusoide.sinuschat.desktop.i18n.GroupStrings.of(LocalChatStrings.current)
+    Row(
+        Modifier.fillMaxWidth().background(SinusColors.active.copy(alpha = 0.14f)).padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(34.dp).clip(CircleShape).background(SinusColors.active), contentAlignment = Alignment.Center) {
+            SinusIcon(if (call.video) "ic_call_video_on" else "ic_normal_call", Color.White, Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                if (call.video) gs.callBarVideo else gs.callBarAudio, color = SinusColors.textPrimary, fontSize = 14.sp,
+                fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            Text(gs.inCall(call.members.size), color = SinusColors.textSecondary, fontSize = 12.sp, maxLines = 1)
+        }
+        Box(
+            Modifier.clip(RoundedCornerShape(SinusColors.radius(18.dp))).background(SinusColors.active)
+                .clickable { startGroupCall(store, convId, title, call.video) }.pointerHoverIcon(PointerIcon.Hand)
+                .padding(horizontal = 18.dp, vertical = 8.dp)
+        ) {
+            Text(gs.join, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+    Box(Modifier.fillMaxWidth().height(1.dp).background(SinusColors.border))
 }
 
 @Composable
@@ -910,7 +1032,9 @@ private fun MessageList(
 @Composable
 private fun DayDivider(label: String) {
     val measurer = rememberTextMeasurer()
-    val color = SinusColors.textSecondary
+    val pal = LocalChatPalette.current
+    val color = pal?.dayText ?: SinusColors.textSecondary
+    val scrim = pal?.dayScrim
     val style = TextStyle(color = color, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
     Canvas(Modifier.fillMaxWidth().height(40.dp)) {
         val layout = measurer.measure(label, style)
@@ -921,6 +1045,11 @@ private fun DayDivider(label: String) {
         val edge = 18.dp.toPx()
         dayWave(edge, cx - half - gap, cy, cx, fadeAtStart = true, color = color)
         dayWave(cx + half + gap, size.width - edge, cy, cx, fadeAtStart = false, color = color)
+        if (scrim != null) {
+            val h = 11.dp.toPx()
+            val pad = 12.dp.toPx()
+            drawRoundRect(scrim, Offset(cx - half - pad, cy - h), androidx.compose.ui.geometry.Size(half * 2 + pad * 2, h * 2), androidx.compose.ui.geometry.CornerRadius(h, h))
+        }
         drawText(layout, topLeft = Offset(cx - half, cy - layout.size.height / 2f))
     }
 }
@@ -961,14 +1090,16 @@ private fun systemIcon(type: String): String = when (type) {
 private fun SystemLine(text: String, top: Dp, type: String) {
     val shape = RoundedCornerShape(20.dp)
     Box(Modifier.fillMaxWidth().padding(start = 40.dp, end = 40.dp, top = top), contentAlignment = Alignment.TopCenter) {
+        val pal = LocalChatPalette.current
+        val ink = pal?.pillText ?: SinusColors.primary
         Row(
-            Modifier.clip(shape).background(Color(0x1F5288C1)).border(1.dp, Color(0x4D5288C1), shape)
+            Modifier.clip(shape).background(pal?.pill ?: Color(0x1F5288C1)).border(1.dp, pal?.pillStroke ?: Color(0x4D5288C1), shape)
                 .padding(start = 14.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            SinusIcon(systemIcon(type), SinusColors.primary, Modifier.size(16.dp))
+            SinusIcon(systemIcon(type), ink, Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
-            Text(text, color = SinusColors.primary, fontSize = 12.sp, lineHeight = 18.sp)
+            Text(text, color = ink, fontSize = 12.sp, lineHeight = 18.sp)
         }
     }
 }
@@ -1077,7 +1208,7 @@ private fun Bubble(
             .widthIn(max = maxWidth)
             .shadow(1.dp, shape)
             .clip(shape)
-            .background(if (m.mine) SinusColors.bubbleMine else SinusColors.bubbleOther)
+            .background(LocalChatPalette.current.let { pal -> if (m.mine) pal?.mine ?: SinusColors.bubbleMine else pal?.other ?: SinusColors.bubbleOther })
             .padding(top = 6.dp, bottom = 6.dp)
     ) {
         if (row.showName) {
@@ -1137,10 +1268,10 @@ private fun linkify(text: String, color: Color): AnnotatedString = buildAnnotate
 
 @Composable
 private fun MessageText(text: String, mine: Boolean, modifier: Modifier) {
-    val linkColor = if (mine) SinusColors.onBubbleMine else SinusColors.primary
+    val linkColor = if (mine) onMineColor else SinusColors.primary
     val annotated = remember(text, linkColor) { linkify(text, linkColor) }
     Text(
-        annotated, color = if (mine) SinusColors.onBubbleMine else SinusColors.textPrimary, fontSize = 15.sp, lineHeight = 20.sp,
+        annotated, color = if (mine) onMineColor else SinusColors.textPrimary, fontSize = 15.sp, lineHeight = 20.sp,
         modifier = modifier
     )
 }
@@ -1148,7 +1279,7 @@ private fun MessageText(text: String, mine: Boolean, modifier: Modifier) {
 @Composable
 private fun TimeRow(m: ChatMessage, modifier: Modifier) {
     val s = LocalChatStrings.current
-    val color = if (m.mine) SinusColors.palette.timeMine else SinusColors.palette.timeOther
+    val color = if (m.mine) LocalChatPalette.current?.mineTime ?: SinusColors.palette.timeMine else SinusColors.palette.timeOther
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         if ((m.expiresAt ?: 0L) > 0L) {
             SinusIcon("ic_timer", color, Modifier.size(13.dp))
@@ -1177,7 +1308,7 @@ fun StatusIcon(status: String, size: Dp) {
         "failed" -> "ic_close" to Color(0xFFE65100)
         "undelivered" -> "ic_close" to Color(0xFFE5484D)
         ChatMessage.STATUS_DELIVERED -> "ic_check_double" to Color(0xFFAAAAAA)
-        ChatMessage.STATUS_READ -> "ic_check_double" to SinusColors.primary
+        ChatMessage.STATUS_READ -> "ic_check_double" to (LocalChatPalette.current?.read ?: SinusColors.primary)
         else -> "ic_check" to Color(0xFFAAAAAA)
     }
     SinusIcon(icon, tint, Modifier.size(size))
@@ -1288,7 +1419,7 @@ private fun Composer(store: ChatStore, convId: String, isGroup: Boolean, replyTo
     val recording by store.recorder.recording.collectAsState()
     val voiceSending by store.voiceSending.collectAsState()
     var locked by remember(convId) { mutableStateOf(false) }
-    val voiceMode = !isGroup && value.text.isBlank() && !hasFiles
+    val voiceMode = value.text.isBlank() && !hasFiles
     val scope = rememberCoroutineScope()
 
     fun finishVoice(send: Boolean) {
@@ -1329,7 +1460,8 @@ private fun Composer(store: ChatStore, convId: String, isGroup: Boolean, replyTo
         runCatching { focus.requestFocus() }
     }
 
-    Column(Modifier.fillMaxWidth().background(SinusColors.surface)) {
+    val tint = LocalChatTint.current
+    Column(Modifier.fillMaxWidth().themeBar(tint, true)) {
         val shownReply = rememberLast(replyTo)
         AnimatedVisibility(visible = replyTo != null && shownReply != null, enter = Anim.barIn, exit = Anim.barOut) {
             val reply = shownReply ?: return@AnimatedVisibility
@@ -1431,7 +1563,7 @@ private fun Composer(store: ChatStore, convId: String, isGroup: Boolean, replyTo
             val currentFinish by androidx.compose.runtime.rememberUpdatedState({ send: Boolean -> finishVoice(send) })
             Box(
                 Modifier.size(44.dp).shadow(2.dp, CircleShape).clip(CircleShape)
-                    .background(if (recording) SinusColors.danger else SinusColors.primary)
+                    .background(if (recording) SinusColors.danger else tint ?: SinusColors.primary)
                     .pointerInput(convId) {
                         detectTapGestures(onPress = {
                             when {
@@ -1459,8 +1591,9 @@ private fun Composer(store: ChatStore, convId: String, isGroup: Boolean, replyTo
             ) {
                 Crossfade(targetState = showMic, animationSpec = tween(140)) { mic ->
                     Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                        if (mic) SinusIcon("ic_mic", Color.White, Modifier.size(22.dp), vs.hint)
-                        else SinusIcon("ic_send", Color.White, Modifier.size(22.dp), s.send)
+                        val iconColor = if (recording || tint == null) Color.White else onTint(tint)
+                        if (mic) SinusIcon("ic_mic", iconColor, Modifier.size(22.dp), vs.hint)
+                        else SinusIcon("ic_send", iconColor, Modifier.size(22.dp), s.send)
                     }
                 }
             }

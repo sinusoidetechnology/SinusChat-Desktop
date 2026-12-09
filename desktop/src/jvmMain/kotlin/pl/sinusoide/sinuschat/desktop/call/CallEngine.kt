@@ -53,7 +53,7 @@ class CallEngine(
         private var shared: PeerConnectionFactory? = null
 
         @Synchronized
-        private fun factory(): PeerConnectionFactory = shared ?: run {
+        internal fun factory(): PeerConnectionFactory = shared ?: run {
             val adm = AudioDeviceModule()
             runCatching { MediaDevices.getDefaultAudioCaptureDevice()?.let { adm.setRecordingDevice(it) } }
             runCatching { MediaDevices.getDefaultAudioRenderDevice()?.let { adm.setPlayoutDevice(it) } }
@@ -94,6 +94,14 @@ class CallEngine(
     private val remoteBusy = AtomicBoolean(false)
     private val localBusy = AtomicBoolean(false)
     @Volatile private var lastLocal = 0L
+    @Volatile private var frame: FrameCrypt? = null
+
+    val frameEncrypted: Boolean get() = frame != null
+
+    fun enableFrameEncryption(key: ByteArray) {
+        val f = frame ?: FrameCrypt(key).also { frame = it }
+        f.attachAll(pc)
+    }
 
     val hasVideo: Boolean get() = videoTrack != null
 
@@ -105,7 +113,7 @@ class CallEngine(
     private val remoteSink = VideoTrackSink { frame ->
         if (closed || !remoteBusy.compareAndSet(false, true)) return@VideoTrackSink
         try {
-            convert(frame, check = true)?.let { onRemoteFrame(it, frame.rotation) }
+            VideoFrames.toBitmap(frame, detectBlack)?.let { onRemoteFrame(it, frame.rotation) }
         } finally {
             remoteBusy.set(false)
         }
@@ -116,7 +124,7 @@ class CallEngine(
         if (closed || now - lastLocal < LOCAL_FRAME_MS || !localBusy.compareAndSet(false, true)) return@VideoTrackSink
         try {
             lastLocal = now
-            convert(frame)?.let { onLocalFrame(it) }
+            VideoFrames.toBitmap(frame, false)?.let { onLocalFrame(it) }
         } finally {
             localBusy.set(false)
         }
@@ -132,6 +140,7 @@ class CallEngine(
         }
 
         override fun onTrack(transceiver: RTCRtpTransceiver) {
+            frame?.attach(transceiver.receiver)
             val track = runCatching { transceiver.receiver.track }.getOrNull()
             if (track is VideoTrack && !closed) {
                 remoteVideo?.removeSink(remoteSink)
@@ -280,11 +289,13 @@ class CallEngine(
 
     fun createOffer(done: (String) -> Unit, fail: (String) -> Unit) {
         val peer = pc ?: return fail("closed")
+        frame?.attachAll(peer)
         peer.createOffer(RTCOfferOptions(), describe(peer, done, fail))
     }
 
     fun createAnswer(done: (String) -> Unit, fail: (String) -> Unit) {
         val peer = pc ?: return fail("closed")
+        frame?.attachAll(peer)
         peer.createAnswer(RTCAnswerOptions(), describe(peer, done, fail))
     }
 
@@ -337,6 +348,7 @@ class CallEngine(
         runCatching { videoSource?.dispose() }
         runCatching { audioTrack?.dispose() }
         pc = null
+        frame = null
         videoSender = null
         screenTrack = null
         screenSource = null
@@ -345,6 +357,9 @@ class CallEngine(
         audioTrack = null
         remoteVideo = null
     }
+}
+
+internal object VideoFrames {
 
     private fun isBlack(i420: dev.onvoid.webrtc.media.video.I420Buffer): Boolean {
         val w = i420.width
@@ -362,13 +377,13 @@ class CallEngine(
         return max <= 20 && max - min <= 2
     }
 
-    private fun convert(frame: VideoFrame, check: Boolean = false): ImageBitmap? {
+    fun toBitmap(frame: VideoFrame, skipBlack: Boolean): ImageBitmap? {
         val i420 = runCatching { frame.buffer.toI420() }.getOrNull() ?: return null
         return try {
             val w = i420.width
             val h = i420.height
             if (w <= 0 || h <= 0) return null
-            if (check && detectBlack && isBlack(i420)) return null
+            if (skipBlack && isBlack(i420)) return null
             val bytes = ByteArray(w * h * 4)
             VideoBufferConverter.convertFromI420(i420, bytes, FourCC.ARGB)
             Image.makeRaster(ImageInfo(w, h, ColorType.BGRA_8888, ColorAlphaType.OPAQUE), bytes, w * 4).toComposeImageBitmap()

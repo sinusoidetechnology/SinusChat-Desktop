@@ -59,6 +59,7 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -92,7 +93,7 @@ import java.time.format.FormatStyle
 
 private enum class Page {
     MAIN, PRIVACY, LOCK, DEVICES, NOTIFY, STORAGE, THEMES, LANGUAGE,
-    STORAGE_ITEMS, ACCOUNT, PRIVACY_ACCOUNT, SOUND, TRANSLATE, INTERNET, BACKUP, DIAGNOSTICS, REPORT, SUPPORT, WHATS_NEW, DOCS
+    STORAGE_ITEMS, ACCOUNT, PRIVACY_ACCOUNT, SOUND, TRANSLATE, INTERNET, BACKUP, DIAGNOSTICS, REPORT, SUPPORT, WHATS_NEW, DOCS, EXPERIMENTAL
 }
 
 private class Entry(val page: Page, val icon: String, val color: Color, val title: String, val sub: String)
@@ -145,7 +146,8 @@ fun SettingsScreen(
     onTestNotification: ((String, String) -> Unit)? = null,
     startThemes: Boolean = false,
     proximity: pl.sinusoide.sinuschat.desktop.security.ProximityGuard? = null,
-    onProximitySetup: () -> Unit = {}
+    onProximitySetup: () -> Unit = {},
+    ai: pl.sinusoide.sinuschat.desktop.ai.AiStore? = null
 ) {
     val s = LocalSettingsStrings.current
     val chatStrings = LocalChatStrings.current
@@ -232,6 +234,7 @@ fun SettingsScreen(
                             Page.STORAGE -> pl.sinusoide.sinuschat.desktop.i18n.StorageStrings.of(LocalChatStrings.current).title
                             Page.THEMES -> s.themesTitle
                             Page.LANGUAGE -> s.language
+                            Page.EXPERIMENTAL -> pl.sinusoide.sinuschat.desktop.i18n.ExperimentalStrings.of(LocalChatStrings.current).title
                             else -> extra[page]?.title.orEmpty()
                         },
                         color = SinusColors.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold,
@@ -242,28 +245,36 @@ fun SettingsScreen(
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(SinusColors.border))
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
+                val mainScroll = rememberScrollState()
                     AnimatedContent(
                         targetState = page,
+                        modifier = Modifier.fillMaxSize(),
                         transitionSpec = {
                             val forward = depth(targetState) >= depth(initialState)
                             (fadeIn(tween(220, delayMillis = 40)) + slideInHorizontally(tween(280, easing = Motion.enter)) { if (forward) it / 8 else -it / 8 }) togetherWith
                                 (fadeOut(tween(140)) + slideOutHorizontally(tween(200)) { if (forward) -it / 12 else it / 12 })
                         }
                     ) { shown ->
+                    val scroll = if (shown == Page.MAIN) mainScroll else rememberScrollState()
+                    Column(Modifier.fillMaxSize().verticalScroll(scroll), horizontalAlignment = Alignment.CenterHorizontally) {
                     Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp)) {
                         when (shown) {
                             Page.MAIN -> if (searching) {
                                 SearchResults(searchEntries(s, extra), query, ps) { target ->
                                     closeSearch()
-                                    if (target == Page.DOCS) runCatching { uri.openUri(docsUrl(language.code)) } else page = target
+                                    when (target) {
+                                        Page.DOCS -> runCatching { uri.openUri(docsUrl(language.code)) }
+                                        Page.WHATS_NEW -> runCatching { uri.openUri(whatsNewUrl(language.code)) }
+                                        else -> page = target
+                                    }
                                 }
                             } else {
                                 MainPage(link, lock, language, store, ps, extra, { renaming = true }, { photoOpen = true }, { toast = it }) { target ->
-                                    if (target == Page.DOCS) runCatching { uri.openUri(docsUrl(language.code)) } else page = target
+                                    when (target) {
+                                        Page.DOCS -> runCatching { uri.openUri(docsUrl(language.code)) }
+                                        Page.WHATS_NEW -> runCatching { uri.openUri(whatsNewUrl(language.code)) }
+                                        else -> page = target
+                                    }
                                 }
                             }
                             Page.PRIVACY -> PrivacyPage(link, lock, hs.privacyRow, { page = Page.PRIVACY_ACCOUNT }) { openLock() }
@@ -292,6 +303,8 @@ fun SettingsScreen(
                             )
                             Page.DEVICES -> DevicesPage(link, language, onUnpair)
                             Page.THEMES -> ThemesPage(link)
+                            Page.SOUND -> SoundPage(link, pl.sinusoide.sinuschat.desktop.i18n.SoundStrings.of(language.chat))
+                            Page.EXPERIMENTAL -> ExperimentalPage(link, ai) { toast = it }
                             Page.LANGUAGE -> LanguagePage(link) { overlay = it }
                             else -> extra[shown]?.let { EmptySectionPage(it, ps) }
                         }
@@ -320,7 +333,7 @@ fun SettingsScreen(
         if (photoOpen && photoStore != null) PhotoDialog(link, photoStore, ps, { photoOpen = false }) { toast = it }
         val renameStore = store
         if (renaming && renameStore != null) {
-            RenameDialog(link.profile.value?.name.orEmpty(), ps, onDismiss = { renaming = false }) { name ->
+            RenameDialog(link, renameStore, ps, onDismiss = { renaming = false }) { name ->
                 renaming = false
                 renameStore.renameProfile(name)
             }
@@ -410,6 +423,9 @@ private fun MainPage(
         }
         RowDivider()
         Extra(Page.INTERNET)
+        RowDivider()
+        val xs = pl.sinusoide.sinuschat.desktop.i18n.ExperimentalStrings.of(LocalChatStrings.current)
+        NavRow("ic_experimental", red, xs.title, xs.sub) { open(Page.EXPERIMENTAL) }
     }
     SectionTitle(ps.sectionBackup)
     Card { Extra(Page.BACKUP) }
@@ -440,10 +456,11 @@ private fun searchEntries(s: pl.sinusoide.sinuschat.desktop.i18n.SettingsStrings
         Entry(Page.NOTIFY, "ic_notifications", notifyAmber, ns.title, ""),
         Entry(Page.STORAGE, "ic_storage", storageGreen, ss.title, ""),
         Entry(Page.THEMES, "ic_palette", pink, s.themes, s.themeSub),
-        Entry(Page.LANGUAGE, "ic_language", SinusColors.primary, s.language, "")
+        Entry(Page.LANGUAGE, "ic_language", SinusColors.primary, s.language, ""),
+        pl.sinusoide.sinuschat.desktop.i18n.ExperimentalStrings.of(chat).let { Entry(Page.EXPERIMENTAL, "ic_experimental", red, it.title, it.sub) }
     )
     val order = listOf(Page.ACCOUNT, Page.PRIVACY, Page.DEVICES, Page.NOTIFY, Page.SOUND, Page.THEMES, Page.LANGUAGE, Page.TRANSLATE,
-        Page.STORAGE, Page.INTERNET, Page.BACKUP, Page.DIAGNOSTICS, Page.REPORT, Page.SUPPORT, Page.WHATS_NEW, Page.DOCS)
+        Page.STORAGE, Page.INTERNET, Page.EXPERIMENTAL, Page.BACKUP, Page.DIAGNOSTICS, Page.REPORT, Page.SUPPORT, Page.WHATS_NEW, Page.DOCS)
     val all = (base + extra.values).associateBy { it.page }
     return order.mapNotNull { all[it] }
 }
@@ -537,6 +554,8 @@ private fun lockStatus(hasPin: Boolean, hello: Boolean): String {
 
 private fun docsUrl(code: String?): String = "https://sinusoide.pl/dokumentacja.html?lang=" + (if (code == "pl") "pl" else "en")
 
+private fun whatsNewUrl(code: String?): String = "https://sinusoide.pl/nowosci.html?lang=" + (if (code == "pl") "pl" else "en") + "#komputer"
+
 @Composable
 private fun PrivacyPage(link: PhoneLink, lock: LockManager, accountLabel: String, openAccount: () -> Unit, openLock: () -> Unit) {
     val s = LocalSettingsStrings.current
@@ -554,6 +573,44 @@ private fun PrivacyPage(link: PhoneLink, lock: LockManager, accountLabel: String
     Card {
         NavRow("ic_lock", SinusColors.primary, s.lockTitle, lockStatus(config.hasPin, config.biometric), onClick = openLock)
     }
+    val pv = pl.sinusoide.sinuschat.desktop.i18n.PrivacySyncStrings.of(LocalChatStrings.current)
+    val priv by link.privacy.collectAsState()
+    val linkState by link.state.collectAsState()
+    val p = priv
+    val canEdit = p != null && linkState is LinkState.Connected
+    val privOrange = Color(0xFFE67E22)
+    SectionTitle(pv.sectionVisible)
+    Card {
+        SwitchRow("ic_check_double", SinusColors.primary, pv.read, pv.readDesc, p?.readOff == true, enabled = canEdit) {
+            link.setPrivacy(pl.sinusoide.sinuschat.link.LinkFrame.PRIV_READ, it)
+        }
+        RowDivider()
+        SwitchRow("ic_edit", SinusColors.primary, pv.typing, pv.typingDesc, p?.typingOff == true, enabled = canEdit) {
+            link.setPrivacy(pl.sinusoide.sinuschat.link.LinkFrame.PRIV_TYPING, it)
+        }
+        RowDivider()
+        SwitchRow("ic_person", SinusColors.primary, pv.activity, pv.activityDesc, p?.activityOff == true, enabled = canEdit) {
+            link.setPrivacy(pl.sinusoide.sinuschat.link.LinkFrame.PRIV_ACTIVITY, it)
+        }
+    }
+    SectionTitle(pv.sectionScreen)
+    Card {
+        SwitchRow("ic_notifications", privOrange, pv.discreet, pv.discreetDesc, p?.discreet == true, enabled = canEdit) {
+            link.setPrivacy(pl.sinusoide.sinuschat.link.LinkFrame.PRIV_DISCREET, it)
+        }
+        RowDivider()
+        SwitchRow("ic_reply", privOrange, pv.reply, pv.replyDesc, p?.notifReply == true, enabled = canEdit) {
+            link.setPrivacy(pl.sinusoide.sinuschat.link.LinkFrame.PRIV_NOTIF_REPLY, it)
+        }
+        RowDivider()
+        SwitchRow("ic_chat_dashed", privOrange, pv.hideLast, pv.hideLastDesc, p?.hideLast == true, enabled = canEdit) {
+            link.setPrivacy(pl.sinusoide.sinuschat.link.LinkFrame.PRIV_HIDE_LAST, it)
+        }
+    }
+    if (!canEdit) Text(
+        pv.offline, color = SinusColors.textSecondary, fontSize = 12.5.sp, lineHeight = 17.sp,
+        modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 8.dp)
+    )
     SectionTitle(s.sectionAccount)
     Card {
         NavRow("ic_privacy_warning", violet, accountLabel, "", onClick = openAccount)
@@ -800,7 +857,8 @@ private fun proximityStatus(
     val state by link.state.collectAsState()
     if (!enabled) return s.proximityDesc to false
     return when {
-        !pl.sinusoide.sinuschat.desktop.system.Platform.isWindows -> s.proxOnlyWindows to true
+        !pl.sinusoide.sinuschat.desktop.system.Platform.isWindows && !pl.sinusoide.sinuschat.desktop.system.Platform.isLinux -> s.proxOnlyWindows to true
+        pl.sinusoide.sinuschat.desktop.system.Platform.isLinux && !pl.sinusoide.sinuschat.desktop.security.LinuxBleScanner.available() -> s.proxNoBluez to true
         phone == pl.sinusoide.sinuschat.link.LinkFrame.PROXIMITY_PERMISSION -> s.proxPhonePermission to true
         phone == pl.sinusoide.sinuschat.link.LinkFrame.PROXIMITY_BLUETOOTH_OFF -> s.proxPhoneOff to true
         phone == pl.sinusoide.sinuschat.link.LinkFrame.PROXIMITY_UNSUPPORTED -> s.proxPhoneUnsupported to true
@@ -946,7 +1004,7 @@ private fun ThemeTile(name: String, palette: Palette, selected: Boolean, enabled
 
 @Composable
 private fun MiniChat(p: Palette) {
-    val shape = RoundedCornerShape(if (p.square) 2.dp else 12.dp)
+    val shape = RoundedCornerShape(p.corner(12.dp))
     Box(Modifier.fillMaxWidth().height(168.dp).clip(shape).background(p.backgroundSolid)) {
         if (p.backdrop) ThemeBackdrop(Modifier.matchParentSize())
         Column(Modifier.fillMaxSize()) {
@@ -959,23 +1017,23 @@ private fun MiniChat(p: Palette) {
                 Box(Modifier.size(34.dp, 5.dp).clip(RoundedCornerShape(3.dp)).background(p.text.copy(alpha = 0.6f)))
             }
             Column(Modifier.weight(1f).fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 4.dp)) {
-                MiniBubble(p.bubbleOther, 0.62f, 18, end = false, square = p.square)
-                MiniBubble(p.bubbleMine, 0.55f, 18, end = true, square = p.square)
-                MiniBubble(p.bubbleOther, 0.42f, 14, end = false, square = p.square)
-                MiniBubble(p.bubbleMine, 0.35f, 14, end = true, square = p.square)
+                MiniBubble(p.bubbleOther, 0.62f, 18, end = false, corner = p.corner(7.dp))
+                MiniBubble(p.bubbleMine, 0.55f, 18, end = true, corner = p.corner(7.dp))
+                MiniBubble(p.bubbleOther, 0.42f, 14, end = false, corner = p.corner(7.dp))
+                MiniBubble(p.bubbleMine, 0.35f, 14, end = true, corner = p.corner(7.dp))
             }
             Box(Modifier.fillMaxWidth().height(22.dp).background(p.surface).padding(horizontal = 6.dp, vertical = 5.dp)) {
-                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(if (p.square) 2.dp else 7.dp)).background(p.text.copy(alpha = 0.12f)))
+                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(p.corner(7.dp))).background(p.text.copy(alpha = 0.12f)))
             }
         }
     }
 }
 
 @Composable
-private fun ColumnScope.MiniBubble(color: Color, fraction: Float, heightDp: Int, end: Boolean, square: Boolean) {
+private fun ColumnScope.MiniBubble(color: Color, fraction: Float, heightDp: Int, end: Boolean, corner: Dp) {
     Row(Modifier.fillMaxWidth().padding(bottom = 5.dp)) {
         if (end) Spacer(Modifier.weight(1f - fraction))
-        Box(Modifier.weight(fraction).height(heightDp.dp).clip(RoundedCornerShape(if (square) 2.dp else 7.dp)).background(color))
+        Box(Modifier.weight(fraction).height(heightDp.dp).clip(RoundedCornerShape(corner)).background(color))
         if (!end) Spacer(Modifier.weight(1f - fraction))
     }
 }

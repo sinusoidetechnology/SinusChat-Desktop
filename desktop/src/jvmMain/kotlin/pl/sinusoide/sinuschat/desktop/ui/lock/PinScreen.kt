@@ -347,24 +347,36 @@ fun PinScreen(
                 }
             }
     ) {
-        if (mode == PinMode.UNLOCK && SinusColors.palette.key == pl.sinusoide.sinuschat.desktop.ui.Themes.RETRO) {
+        if (SinusColors.palette.key == pl.sinusoide.sinuschat.desktop.ui.Themes.RETRO) {
             val rs = pl.sinusoide.sinuschat.desktop.i18n.RetroLockStrings.of(pl.sinusoide.sinuschat.desktop.i18n.LocalChatStrings.current)
+            val unlock = mode == PinMode.UNLOCK
+            val active = lockout <= 0L
+            val duress = mode == PinMode.SET_DURESS || mode == PinMode.CONFIRM_DURESS
             RetroLogin(
-                user = user,
-                hint = if (lockout > 0L) description else rs.hint,
+                user = if (unlock) user else null,
+                tileIcon = if (duress) "ic_warning" else "ic_lock",
+                title = if (unlock) user?.name?.ifBlank { null } ?: "SinusChat" else title,
+                status = if (unlock && active) rs.locked else description,
                 placeholder = rs.placeholder,
                 pinLength = pin.length,
                 showDots = config.showDots,
-                message = if (lockout > 0L) "" else message,
+                message = if (active) message else "",
                 error = messageError,
                 shake = shake,
                 canSubmit = pin.length >= LockManager.MIN_PIN && !busy,
-                active = lockout <= 0L,
-                showHello = helloUsable,
-                helloLabel = s.useHello,
+                active = active,
+                success = success,
+                welcome = if (unlock) rs.welcome else null,
+                danger = duress || !active,
+                autoLabel = if (active && mode == PinMode.SET && firstPin.isEmpty()) s.autoConfirm else null,
+                autoChecked = setAutoConfirm,
+                helloLabel = if (helloUsable && active) s.useHello else null,
+                cancelLabel = if (onCancel != null) s.cancel else null,
+                onAutoToggle = { setAutoConfirm = !setAutoConfirm },
                 onFieldClick = { runCatching { focus.requestFocus() } },
                 onNext = { next() },
-                onHello = { hello() }
+                onHello = { hello() },
+                onCancel = { onCancel?.invoke() }
             )
         } else {
         if (SinusColors.palette.backdrop) ThemeBackdrop(Modifier.fillMaxSize())

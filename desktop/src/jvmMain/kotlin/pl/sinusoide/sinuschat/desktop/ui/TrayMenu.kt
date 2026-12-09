@@ -60,8 +60,23 @@ import java.awt.event.MouseEvent
 class AppTray {
     @Volatile private var icon: TrayIcon? = null
 
-    fun notify(title: String, text: String) {
-        runCatching { icon?.displayMessage(title, text, TrayIcon.MessageType.NONE) }
+    class Popup(val id: Long, val title: String, val text: String, val conv: String?, val reply: Boolean = false)
+
+    private var seq = 0L
+    private val _popups = kotlinx.coroutines.flow.MutableStateFlow<List<Popup>>(emptyList())
+    val popups: kotlinx.coroutines.flow.StateFlow<List<Popup>> = _popups
+
+    @Volatile var sound: (() -> Unit)? = null
+
+    fun notify(title: String, text: String, conv: String? = null, silent: Boolean = false, reply: Boolean = false) {
+        synchronized(this) {
+            _popups.value = (_popups.value.filter { conv == null || it.conv != conv } + Popup(++seq, title, text, conv, reply && conv != null)).takeLast(3)
+        }
+        if (!silent) runCatching { sound?.invoke() }
+    }
+
+    fun dismiss(id: Long) {
+        synchronized(this) { _popups.value = _popups.value.filter { it.id != id } }
     }
 
     internal fun attach(i: TrayIcon?) {

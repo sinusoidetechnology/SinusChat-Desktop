@@ -58,7 +58,7 @@ class ChatSyncTest {
         val (store, _) = store()
         val own = msg("m1", 10).copy(mine = true, status = ChatMessage.STATUS_DELIVERED)
         assertTrue(store.canEdit(own, isGroup = false))
-        assertFalse(store.canEdit(own, isGroup = true))
+        assertTrue(store.canEdit(own, isGroup = true))
         assertFalse(store.canEdit(own.copy(mine = false), isGroup = false))
         assertFalse(store.canEdit(own.copy(status = ChatMessage.STATUS_PENDING), isGroup = false))
         assertFalse(store.canEdit(own.copy(kind = ChatMessage.KIND_PHOTO), isGroup = false))

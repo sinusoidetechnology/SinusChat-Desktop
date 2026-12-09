@@ -20,7 +20,23 @@ object CaptureShield {
     }
 
     @Volatile var window: java.awt.Window? = null
+        set(value) {
+            field = value
+            if (holders > 0) value?.let { set(it, true) }
+        }
     private var holders = 0
+    private val extra = java.util.Collections.newSetFromMap(java.util.WeakHashMap<java.awt.Window, Boolean>())
+
+    @Synchronized
+    fun register(w: java.awt.Window) {
+        extra.add(w)
+        if (holders > 0) set(w, true)
+    }
+
+    @Synchronized
+    fun unregister(w: java.awt.Window) {
+        extra.remove(w)
+    }
 
     @Synchronized
     fun acquire() {
@@ -36,8 +52,12 @@ object CaptureShield {
     }
 
     private fun apply(on: Boolean) {
+        window?.let { set(it, on) }
+        for (w in extra.toList()) set(w, on)
+    }
+
+    private fun set(w: java.awt.Window, on: Boolean) {
         val lib = user32 ?: return
-        val w = window ?: return
         val hwnd = runCatching { Native.getWindowPointer(w) }.getOrNull() ?: return
         if (!on) {
             runCatching { lib.SetWindowDisplayAffinity(hwnd, WDA_NONE) }

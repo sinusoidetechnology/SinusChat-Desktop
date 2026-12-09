@@ -94,9 +94,9 @@ private val linkPattern = Regex("""(?:https?://|www\.|[a-zA-Z0-9-]+\.)[a-zA-Z0-9
 
 internal const val HOUR = 3_600_000L
 internal const val DAY = 24 * HOUR
-private val TTL_PRESETS = listOf(0L, 5_000L, 30_000L, 5 * 60_000L, 30 * 60_000L, HOUR, 8 * HOUR, DAY, 7 * DAY, 28 * DAY)
+internal val TTL_PRESETS = listOf(0L, 5_000L, 30_000L, 5 * 60_000L, 30 * 60_000L, HOUR, 8 * HOUR, DAY, 7 * DAY, 28 * DAY)
 
-internal enum class ContactSheet { NICK, MEDIA, TTL, MUTE, SAFETY, CLEAR, BLOCK }
+internal enum class ContactSheet { NICK, MEDIA, THEME, TTL, MUTE, SAFETY, CLEAR, BLOCK }
 
 internal fun ttlLabel(ms: Long, cs: ContactStrings): String {
     if (ms <= 0L) return cs.timeOff
@@ -109,7 +109,7 @@ internal fun ttlLabel(ms: Long, cs: ContactStrings): String {
     }
 }
 
-private fun muteLabel(until: Long, cs: ContactStrings): String {
+internal fun muteLabel(until: Long, cs: ContactStrings): String {
     val now = System.currentTimeMillis()
     return when {
         until == LinkFrame.MUTE_FOREVER -> cs.muteAlways
@@ -200,6 +200,7 @@ internal fun ContactPanel(
                 Separator()
                 PanelRow("ic_edit", SinusColors.primary, cs.localName) { onSheet(ContactSheet.NICK) }
                 PanelRow("ic_image", SinusColors.primary, cs.media) { onSheet(ContactSheet.MEDIA) }
+                PanelRow("ic_palette", SinusColors.primary, pl.sinusoide.sinuschat.desktop.i18n.ChatThemeStrings.of(s).title) { onSheet(ContactSheet.THEME) }
                 PanelRow(
                     "ic_clock", SinusColors.primary, cs.disappearing,
                     when {
@@ -271,6 +272,7 @@ internal fun ContactPanel(
                 onClose()
                 onOpenMedia(m)
             }
+            ContactSheet.THEME -> ChatThemeDialog(store, convId, name, cs) { onSheet(null) }
             ContactSheet.SAFETY -> SafetyDialog(store, convId, name, cs) { onSheet(null) }
             ContactSheet.CLEAR -> ConfirmBox(cs.clearChat, cs.clearChatDesc, emptyList(), cs.clearWord, orange, cs, { onSheet(null) }) {
                 onSheet(null)
@@ -289,12 +291,12 @@ internal fun ContactPanel(
 }
 
 @Composable
-private fun Separator() {
+internal fun Separator() {
     Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(SinusColors.border))
 }
 
 @Composable
-private fun RoundAction(icon: String, label: String, onClick: () -> Unit) {
+internal fun RoundAction(icon: String, label: String, onClick: () -> Unit) {
     val hover = remember { MutableInteractionSource() }
     val hovered by hover.collectIsHoveredAsState()
     Column(
@@ -314,7 +316,7 @@ private fun RoundAction(icon: String, label: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun PanelRow(icon: String, tint: Color, title: String, subtitle: String = "", danger: Boolean = false, onClick: () -> Unit) {
+internal fun PanelRow(icon: String, tint: Color, title: String, subtitle: String = "", danger: Boolean = false, onClick: () -> Unit) {
     val hover = remember { MutableInteractionSource() }
     val hovered by hover.collectIsHoveredAsState()
     Row(
@@ -334,7 +336,7 @@ private fun PanelRow(icon: String, tint: Color, title: String, subtitle: String 
 }
 
 @Composable
-private fun SwitchPanelRow(icon: String, title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchPanelRow(icon: String, title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable { onChange(!checked) }.pointerHoverIcon(PointerIcon.Hand)
             .padding(start = 18.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
@@ -361,7 +363,7 @@ private fun SwitchPanelRow(icon: String, title: String, subtitle: String, checke
 }
 
 @Composable
-private fun PanelDialog(title: String, cs: ContactStrings, maxWidth: Int, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun PanelDialog(title: String, cs: ContactStrings, maxWidth: Int, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(SinusColors.radius(22.dp))
     Box(
         Modifier.fillMaxSize().background(Color(0x55000000))
@@ -390,7 +392,7 @@ private fun PanelDialog(title: String, cs: ContactStrings, maxWidth: Int, onDism
 }
 
 @Composable
-private fun DialogButtons(cs: ContactStrings, confirm: String, color: Color, enabled: Boolean, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+internal fun DialogButtons(cs: ContactStrings, confirm: String, color: Color, enabled: Boolean, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 14.dp, bottom = 18.dp),
         horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically
@@ -560,25 +562,39 @@ private fun SafetyDialog(store: ChatStore, convId: String, name: String, cs: Con
                         modifier = Modifier.padding(top = 14.dp)
                     )
                     val verified = shown.verified
-                    Box(
-                        Modifier.padding(top = 16.dp).clip(RoundedCornerShape(SinusColors.radius(22.dp)))
-                            .background(if (verified) SinusColors.surfaceVariant else SinusColors.primary)
-                            .clickable {
-                                if (store.updateContact(LinkFrame.ContactUpdate(convId, verified = !verified))) {
-                                    store.emit(ChatEvent.Info(if (verified) cs.unverifiedDone else cs.verifiedDone))
-                                }
-                            }
-                            .pointerHoverIcon(PointerIcon.Hand).padding(horizontal = 22.dp, vertical = 11.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (verified) {
-                                SinusIcon("ic_check", SinusColors.active, Modifier.size(18.dp))
+                    val groups = remember(shown) { shown.rows.flatMap { it.trim().split(Regex("\\s+")) } }
+                    var entering by remember(convId) { mutableStateOf(false) }
+                    when {
+                        verified -> Column(
+                            Modifier.padding(top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(SinusColors.radius(18.dp)))
+                                .border(2.dp, SinusColors.success, RoundedCornerShape(SinusColors.radius(18.dp)))
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                SinusIcon("ic_check", SinusColors.success, Modifier.size(20.dp))
                                 Spacer(Modifier.width(8.dp))
+                                Text(cs.verifiedDone, color = SinusColors.success, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                             }
                             Text(
-                                if (verified) cs.markedVerified else cs.markVerified,
-                                color = if (verified) SinusColors.textPrimary else Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold
+                                cs.verifiedLocked, color = SinusColors.textSecondary, fontSize = 12.5.sp, lineHeight = 17.sp,
+                                textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp)
                             )
+                        }
+                        entering && groups.size == 12 -> ManualSafetyEntry(groups, name, cs) {
+                            if (store.updateContact(LinkFrame.ContactUpdate(convId, verified = true))) {
+                                store.emit(ChatEvent.Info(cs.verifiedDone))
+                                store.requestSafety(convId)
+                            }
+                            entering = false
+                        }
+                        else -> Box(
+                            Modifier.padding(top = 16.dp).clip(RoundedCornerShape(SinusColors.radius(22.dp)))
+                                .background(SinusColors.primary)
+                                .clickable { entering = true }
+                                .pointerHoverIcon(PointerIcon.Hand).padding(horizontal = 22.dp, vertical = 11.dp)
+                        ) {
+                            Text(cs.manualEnter, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -588,7 +604,65 @@ private fun SafetyDialog(store: ChatStore, convId: String, name: String, cs: Con
 }
 
 @Composable
-private fun MediaDialog(
+private fun ManualSafetyEntry(groups: List<String>, name: String, cs: ContactStrings, onDone: () -> Unit) {
+    var index by remember { mutableStateOf(0) }
+    var typed by remember { mutableStateOf("") }
+    var wrong by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    Column(Modifier.padding(top = 16.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(cs.manualHint(name), color = SinusColors.textSecondary, fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
+        Column(
+            Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(SinusColors.radius(14.dp)))
+                .background(SinusColors.surfaceVariant).padding(vertical = 8.dp)
+        ) {
+            for (r in 0 until 4) Row(Modifier.fillMaxWidth()) {
+                for (c in 0 until 3) {
+                    val i = r * 3 + c
+                    Text(
+                        when { i < index -> groups[i]; i == index -> "_____"; else -> "-----" },
+                        color = when { i < index -> SinusColors.success; i == index -> SinusColors.primary; else -> SinusColors.textSecondary },
+                        fontSize = 17.sp, fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f).padding(vertical = 2.dp)
+                    )
+                }
+            }
+        }
+        Text(cs.manualGroup(index + 1, groups.size), color = SinusColors.textSecondary, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
+        Box(
+            Modifier.padding(top = 6.dp).width(180.dp).clip(RoundedCornerShape(SinusColors.radius(14.dp)))
+                .background(SinusColors.surfaceVariant).padding(vertical = 10.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            BasicTextField(
+                value = typed,
+                onValueChange = { v ->
+                    val d = v.filter { it.isDigit() }.take(5)
+                    wrong = false
+                    if (d.length < 5) { typed = d; return@BasicTextField }
+                    if (d == groups[index]) {
+                        typed = ""
+                        if (index + 1 >= groups.size) onDone() else index++
+                    } else {
+                        typed = ""
+                        wrong = true
+                    }
+                },
+                singleLine = true,
+                textStyle = TextStyle(color = SinusColors.textPrimary, fontSize = 24.sp, fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center, letterSpacing = 4.sp),
+                cursorBrush = SolidColor(SinusColors.primary),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus)
+            )
+        }
+        Text(
+            cs.manualWrong, color = SinusColors.error, fontSize = 12.5.sp, textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 6.dp).alpha(if (wrong) 1f else 0f)
+        )
+    }
+}
+
+@Composable
+internal fun MediaDialog(
     store: ChatStore,
     convId: String,
     name: String,

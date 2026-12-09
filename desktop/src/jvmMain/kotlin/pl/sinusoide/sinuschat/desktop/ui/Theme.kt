@@ -45,8 +45,10 @@ class Palette(
     val overlay: Color,
     val overlayStroke: Color,
     val backdrop: Boolean = false,
-    val square: Boolean = false
-)
+    val maxCorner: Int = 0
+) {
+    fun corner(r: Dp): Dp = if (maxCorner > 0) minOf(r, maxCorner.dp) else r
+}
 
 object Themes {
 
@@ -103,17 +105,17 @@ object Themes {
 
     val retro = Palette(
         key = RETRO, dark = false,
-        primary = Color(0xFF245EDB),
-        background = Color(0xFFC7D7EE), backgroundSolid = Color(0xFFC7D7EE),
-        surface = Color(0xFFDCE6F4), surfaceHigh = Color(0xFFC4D5EE), surfaceVariant = Color(0xFFB3C9EA),
-        card = Color(0xFFE6EEF9), border = Color(0xFF7F9DB9),
-        bubbleMine = Color(0xFFF3F7FD), bubbleOther = Color(0xFFDDE8F7), onBubbleMine = Color(0xFF10203A),
-        timeMine = Color(0xFF4F6E9C), timeOther = Color(0xFF4F6E9C),
-        mediaPlaceholder = Color(0xFFB3C9EA),
-        text = Color(0xFF10203A), textPrimary = Color(0xFF10203A), textSecondary = Color(0xFF3D5E8C),
-        textMuted = Color(0xFF5F7899), textDisabled = Color(0xFF9FB3CF),
-        divider = Color(0x1A000000), overlay = Color(0x12000000), overlayStroke = Color(0x22000000),
-        square = true
+        primary = Color(0xFF2470C8),
+        background = Color(0xFFE4EDF8), backgroundSolid = Color(0xFFE4EDF8),
+        surface = Color(0xFFF5F9FD), surfaceHigh = Color(0xFFE3ECF7), surfaceVariant = Color(0xFFD6E8F8),
+        card = Color.White, border = Color(0xFFA5BCD9),
+        bubbleMine = Color(0xFFD6EAFC), bubbleOther = Color.White, onBubbleMine = Color(0xFF1B2B40),
+        timeMine = Color(0xFF4E6D93), timeOther = Color(0xFF6F86A3),
+        mediaPlaceholder = Color(0xFFC9DAEE),
+        text = Color(0xFF1B2B40), textPrimary = Color(0xFF1B2B40), textSecondary = Color(0xFF46607F),
+        textMuted = Color(0xFF6B819C), textDisabled = Color(0xFFA9B9CD),
+        divider = Color(0x1A0A2A5A), overlay = Color(0x120A2A5A), overlayStroke = Color(0x220A2A5A),
+        maxCorner = 6
     )
 
     fun of(key: String?): Palette = when (key) {
@@ -220,7 +222,7 @@ object SinusColors {
     val warning = Color(0xFFE0A030)
     val danger = Color(0xFFE5484D)
 
-    fun radius(r: Dp): Dp = if (palette.square) minOf(r, 2.dp) else r
+    fun radius(r: Dp): Dp = palette.corner(r)
 }
 
 private val spots = arrayOf(
@@ -282,7 +284,7 @@ fun SinusTheme(content: @Composable () -> Unit) {
         )
     }
     if (p.key == Themes.RETRO) {
-        val f = pl.sinusoide.sinuschat.desktop.ui.xp.XpStyle.appFont
+        val f = pl.sinusoide.sinuschat.desktop.ui.aero.AeroStyle.font
         val t = androidx.compose.material3.Typography()
         val retro = androidx.compose.material3.Typography(
             displayLarge = t.displayLarge.copy(fontFamily = f), displayMedium = t.displayMedium.copy(fontFamily = f),

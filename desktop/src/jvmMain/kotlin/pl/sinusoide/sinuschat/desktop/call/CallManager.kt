@@ -71,6 +71,7 @@ class CallManager(private val link: PhoneLink) {
     private val exec = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "call").apply { isDaemon = true } }
     private val tone = RingTone()
     private var engine: CallEngine? = null
+    private var frameKey: ByteArray? = null
     private var timeout: ScheduledFuture<*>? = null
     @Volatile private var lastRemoteFrame = 0L
     @Volatile private var remoteCamOff = false
@@ -239,7 +240,7 @@ class CallManager(private val link: PhoneLink) {
         if (active() != null) return
         reset()
         _state.value = CallUi(f.call, f.conv, f.name, f.video, incoming = true, phase = Phase.INCOMING)
-        tone.start(RingTone.Kind.INCOMING, f.ring, f.volume)
+        link.notifyPrefs.value.let { p -> tone.start(RingTone.Kind.INCOMING, p.ring, p.ringVolume) }
         armTimeout(f.call, RING_MS)
     }
 
@@ -261,18 +262,22 @@ class CallManager(private val link: PhoneLink) {
         }
         val camera = s.video && e.startVideo()
         _state.value = s.copy(cameraOn = camera, name = s.name.ifEmpty { f.name })
+        frameKey = null
         if (f.caller) {
+            val key = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+            frameKey = key
             e.createOffer({ sdp ->
                 signal(s.id, "call_offer", buildJsonObject {
                     put("sdpType", "offer")
                     put("sdpDescription", sdp)
                     put("isVideo", s.video)
+                    put("fk", java.util.Base64.getEncoder().encodeToString(key))
                 })
                 exec.execute {
                     val cur = active()?.takeIf { it.id == s.id } ?: return@execute
                     if (cur.phase == Phase.CONNECTING) {
                         _state.value = cur.copy(phase = Phase.CALLING)
-                        if (f.ringback) tone.start(RingTone.Kind.RINGBACK, volume = 100)
+                        tone.start(RingTone.Kind.RINGBACK, volume = 100)
                     }
                 }
             }, { err ->
@@ -281,11 +286,15 @@ class CallManager(private val link: PhoneLink) {
             })
         } else {
             val offer = f.offer ?: return failAndNotify(s.id)
+            val key = f.frameKey?.let { runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull() }?.takeIf { it.size == 32 }
+                ?: return failAndNotify(s.id)
             e.setRemote(RTCSdpType.OFFER, offer, {
+                e.enableFrameEncryption(key)
                 e.createAnswer({ sdp ->
                     signal(s.id, "call_answer", buildJsonObject {
                         put("sdpType", "answer")
                         put("sdpDescription", sdp)
+                        put("fke", true)
                     })
                 }, { err ->
                     System.err.println("answer: $err")
@@ -304,6 +313,15 @@ class CallManager(private val link: PhoneLink) {
         val body = runCatching { Json.parseToJsonElement(f.body).jsonObject }.getOrNull() ?: return
         when (f.type) {
             "call_answer", "call_reanswer" -> body.str("sdpDescription")?.let { sdp ->
+                val key = frameKey
+                if (f.type == "call_answer" && !e.frameEncrypted) {
+                    if (key == null || (body["fke"] as? JsonPrimitive)?.booleanOrNull != true) {
+                        System.err.println("Rozmowa bez szyfrowania klatek, kończę")
+                        exec.execute { failAndNotify(s.id) }
+                        return
+                    }
+                    e.enableFrameEncryption(key)
+                }
                 e.setRemote(RTCSdpType.ANSWER, sdp, {}, { err -> System.err.println("answer: $err") })
             }
             "call_ice" -> {
@@ -425,6 +443,7 @@ class CallManager(private val link: PhoneLink) {
         timeout?.cancel(false)
         engine?.close()
         engine = null
+        frameKey = null
         _remote.value = null
         _local.value = null
         _state.value = s.copy(phase = Phase.ENDED, endReason = reason, remoteVideo = false)

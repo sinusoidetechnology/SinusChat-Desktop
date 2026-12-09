@@ -29,12 +29,16 @@ class ChatStore(
     private val cache: ChatCache = ChatCache(),
     blobs: BlobCache = BlobCache()
 ) {
+    val shield: kotlinx.coroutines.flow.StateFlow<PhoneLink.Shield> get() = link.shield
 
     val media = MediaStore(link, blobs)
     val uploads = UploadQueue(link)
     val voice = VoicePlayback()
     val recorder = VoiceRecorder()
     val calls = pl.sinusoide.sinuschat.desktop.call.CallManager(link)
+    val groupCalls = pl.sinusoide.sinuschat.desktop.call.GroupCallManager(link)
+    val groups = GroupStore(link) { _events.tryEmit(it) }
+    val themes = ThemeStore(link, media) { _events.tryEmit(it) }
 
     companion object {
         const val PAGE = 80
@@ -294,14 +298,37 @@ class ChatStore(
             val muted = until == LinkFrame.MUTE_FOREVER || until > System.currentTimeMillis()
             _chats.update { list -> list.map { if (it.id == update.conv) it.copy(muted = muted) else it } }
         }
-        if (update.clearChat) {
-            perConv[update.conv] = emptyList()
-            cache.saveMessages(update.conv, emptyList())
-            showOpen(update.conv)
-            _mediaList.update { m -> if (m?.conv == update.conv) LinkFrame.MediaList(update.conv, emptyList()) else m }
-            _pinned.update { p -> if (p?.conv == update.conv) Pinned(update.conv, emptyList()) else p }
-            timer.execute { media.vault.removeConversation(update.conv) }
+        if (update.clearChat) clearLocal(update.conv)
+        return true
+    }
+
+    fun clearLocal(conv: String) {
+        perConv[conv] = emptyList()
+        cache.saveMessages(conv, emptyList())
+        showOpen(conv)
+        _mediaList.update { m -> if (m?.conv == conv) LinkFrame.MediaList(conv, emptyList()) else m }
+        _pinned.update { p -> if (p?.conv == conv) Pinned(conv, emptyList()) else p }
+        timer.execute { media.vault.removeConversation(conv) }
+    }
+
+    fun forgetGroup(conv: String) {
+        if (_openConv.value == conv) close()
+        clearLocal(conv)
+        groups.forget(conv)
+        themes.forget(conv)
+        _chats.update { list -> list.filter { it.id != conv } }
+    }
+
+    fun updateGroup(update: LinkFrame.GroupUpdate, ok: String? = null, fail: String? = null): Boolean {
+        val sent = groups.update(update, ok, fail)
+        if (!sent) return false
+        update.muteUntil?.let { until ->
+            val muted = until == LinkFrame.MUTE_FOREVER || until > System.currentTimeMillis()
+            _chats.update { list -> list.map { if (it.id == update.conv) it.copy(muted = muted) else it } }
         }
+        update.name?.let { name -> _chats.update { list -> list.map { if (it.id == update.conv) it.copy(title = name) else it } } }
+        update.color?.let { color -> _chats.update { list -> list.map { if (it.id == update.conv) it.copy(color = color) else it } } }
+        if (update.clearChat) clearLocal(update.conv)
         return true
     }
 
@@ -328,6 +355,7 @@ class ChatStore(
             _profileBusy.value = emptySet()
             voiceBatches.keys.toList().forEach { finishVoice(it, ERROR_OFFLINE) }
             calls.onLinkDown()
+            groupCalls.onLinkDown()
             media.onLinkDown()
             uploads.onLinkDown()
             phoneProgress.clear()
@@ -353,6 +381,7 @@ class ChatStore(
 
     private fun onLinkUp() {
         media.onLinkUp()
+        groupCalls.onLinkUp()
         link.send(LinkFrame.ChatsRequest(refresh = true))
         _openConv.value?.let { link.send(LinkFrame.OpenChat(it, PAGE)) }
         outbox.values.sortedBy { it.at }.forEach { link.send(LinkFrame.SendText(it.id, it.conv, it.text, it.replyTo)) }
@@ -463,6 +492,8 @@ class ChatStore(
         _contact.value = null
         _safety.value = null
         _mediaList.value = null
+        groups.wipe()
+        themes.wipe()
         recorder.cancel()
         _hidden.value = emptySet()
         cache.wipe()
@@ -608,7 +639,7 @@ class ChatStore(
             m.status != ChatMessage.STATUS_UPLOADING
 
     fun canEdit(m: ChatMessage, isGroup: Boolean): Boolean =
-        !isGroup && m.mine && m.kind == ChatMessage.KIND_TEXT && !m.viewOnce && m.text.isNotBlank() && canChange(m)
+        m.mine && m.kind == ChatMessage.KIND_TEXT && !m.viewOnce && m.text.isNotBlank() && canChange(m)
 
     fun myReaction(m: ChatMessage): String? = myHash(m.conv)?.let { m.reactions[it] }
 
@@ -657,7 +688,8 @@ class ChatStore(
     }
 
     private fun myHash(conv: String): String? =
-        cached(conv).lastOrNull { it.mine && it.sender.isNotEmpty() && !isLocalOnly(it.id) }?.sender
+        groups.info.value[conv]?.me?.ifBlank { null }
+            ?: cached(conv).lastOrNull { it.mine && it.sender.isNotEmpty() && !isLocalOnly(it.id) }?.sender
 
     private fun patch(conv: String, id: String, change: (ChatMessage) -> ChatMessage) {
         var hit = false
@@ -817,7 +849,8 @@ class ChatStore(
                 _chats.update { list -> list.map { if (avatarKeyOf(it) == frame.key) it.copy(avatar = frame.token) else it } }
                 media.invalidateAvatar(frame.key)
             }
-            else -> if (!calls.onFrame(frame) && !media.onFrame(frame)) uploads.onFrame(frame)
+            is LinkFrame.CallRing -> if (!groupCalls.busy) calls.onFrame(frame)
+            else -> if (!groups.onFrame(frame) && !themes.onFrame(frame) && !groupCalls.onFrame(frame) && !calls.onFrame(frame) && !media.onFrame(frame)) uploads.onFrame(frame)
         }
     }
 

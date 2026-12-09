@@ -185,6 +185,7 @@ jobs:
       - name: Build and sign manifest
         env:
           SINUSCHAT_UPDATE_KEY: ${{ secrets.SINUSCHAT_UPDATE_KEY }}
+          SINUSCHAT_UPDATE_PQ_KEY: ${{ secrets.SINUSCHAT_UPDATE_PQ_KEY }}
         run: |
           VERSION="${{ needs.version.outputs.version }}"
           chmod +x gradlew

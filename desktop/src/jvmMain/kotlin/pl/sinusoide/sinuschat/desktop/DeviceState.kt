@@ -15,9 +15,11 @@ data class PairedPhone(
     val pairedAt: Long,
     val userName: String = "",
     val userColor: String = "",
-    val userAvatar: String = ""
+    val userAvatar: String = "",
+    val psk: String = ""
 ) {
     val keyBytes: ByteArray get() = Base64.getDecoder().decode(key)
+    val pskBytes: ByteArray get() = runCatching { Base64.getDecoder().decode(psk) }.getOrDefault(ByteArray(0))
     val id: String get() = LinkCrypto.fingerprint(keyBytes)
 }
 
@@ -55,7 +57,13 @@ data class NotifyPrefs(
     val pendingTries: Int = 0,
     val background: Boolean = true,
     val backgroundHint: Boolean = false,
-    val mutedUntil: Long = 0L
+    val mutedUntil: Long = 0L,
+    val ring: String = "bit",
+    val ringVolume: Int = 50,
+    val ringVolumeLast: Int = 50,
+    val notif: String = "fala",
+    val notifVolume: Int = 50,
+    val notifVolumeLast: Int = 50
 ) {
     fun quietAt(minutes: Int): Boolean = quiet && when {
         quietFrom == quietTo -> false
@@ -101,7 +109,8 @@ data class DeviceState(
     val theme: String? = null,
     val safetyPrompts: Boolean = true,
     val window: WindowBounds? = null,
-    val notify: NotifyPrefs = NotifyPrefs()
+    val notify: NotifyPrefs = NotifyPrefs(),
+    val aiEnabled: Boolean = false
 ) {
     fun manual(): ManualAddress? =
         manualHost?.takeIf { it.isNotBlank() && manualPort in 1..65535 }?.let { ManualAddress(it, manualPort) }
@@ -117,7 +126,7 @@ data class DeviceState(
             val stored = SecureStore.read(FILE)?.let {
                 runCatching { json.decodeFromString(serializer(), String(it, Charsets.UTF_8)) }.getOrNull()
             }
-            if (stored != null) return stored
+            if (stored != null) return if (stored.phone != null && stored.phone.pskBytes.size != pl.sinusoide.sinuschat.link.LinkHandshake.PSK_BYTES) stored.copy(phone = null) else stored
             val id = LinkIdentity.generate()
             val enc = Base64.getEncoder()
             return DeviceState(enc.encodeToString(id.privateBytes), enc.encodeToString(id.publicBytes)).also { it.save() }

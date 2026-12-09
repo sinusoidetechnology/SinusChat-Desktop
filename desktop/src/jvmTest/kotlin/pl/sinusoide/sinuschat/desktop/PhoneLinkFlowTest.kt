@@ -27,6 +27,7 @@ class PhoneLinkFlowTest {
         val server = ServerSocket(0, 4, InetAddress.getLoopbackAddress())
         @Volatile var pending: PairingCode? = null
         val known = CopyOnWriteArrayList<ByteArray>()
+        val psks = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
         val received = CopyOnWriteArrayList<LinkFrame>()
         @Volatile var connection: LinkConnection? = null
         @Volatile var handler: ((LinkConnection, LinkFrame) -> Unit)? = null
@@ -36,17 +37,17 @@ class PhoneLinkFlowTest {
                 while (!server.isClosed) {
                     val s = runCatching { server.accept() }.getOrNull() ?: break
                     runCatching {
-                        val ch = LinkHandshake.accept(s, identity, { listOfNotNull(pending?.token) }) { mode, key ->
+                        val ch = LinkHandshake.accept(s, identity, { listOfNotNull(pending?.token) }, { psks.values.toList() }) { mode, key ->
                             val p = pending
                             when {
                                 mode == LinkHandshake.MODE_PAIR && p != null && LinkCrypto.equal(p.pcKey, key) ->
                                     LinkAuthorization.Accept(p.token)
-                                mode == LinkHandshake.MODE_RESUME && known.any { LinkCrypto.equal(it, key) } ->
-                                    LinkAuthorization.Accept(ByteArray(0))
+                                mode == LinkHandshake.MODE_RESUME && psks.containsKey(LinkCrypto.fingerprint(key)) ->
+                                    LinkAuthorization.Accept(psks.getValue(LinkCrypto.fingerprint(key)))
                                 else -> LinkAuthorization.Reject(LinkHandshake.REJECT_UNKNOWN_DEVICE)
                             }
                         }
-                        if (ch.mode == LinkHandshake.MODE_PAIR) { known += ch.peerKey; pending = null }
+                        if (ch.mode == LinkHandshake.MODE_PAIR) { known += ch.peerKey; psks[LinkCrypto.fingerprint(ch.peerKey)] = ch.resumePsk!!; pending = null }
                         val c = LinkConnection(s, ch, object : LinkConnection.Listener {
                             override fun onFrame(connection: LinkConnection, frame: LinkFrame) { received += frame; handler?.invoke(connection, frame) }
                             override fun onClosed(connection: LinkConnection, error: Throwable?) {}

@@ -110,6 +110,14 @@ class PhoneLink(
         _theme.value = key
     }
 
+    private val _aiEnabled = MutableStateFlow(device.aiEnabled)
+    val aiEnabled: StateFlow<Boolean> = _aiEnabled
+
+    fun setAiEnabled(on: Boolean) {
+        updateDevice { it.copy(aiEnabled = on) }
+        _aiEnabled.value = on
+    }
+
     val savedWindow: WindowBounds? get() = device.window
 
     fun saveWindow(bounds: WindowBounds) = updateDevice { it.copy(window = bounds) }
@@ -158,6 +166,29 @@ class PhoneLink(
 
     private val _profile = MutableStateFlow(profileOf(device))
     val profile: StateFlow<Profile?> = _profile
+
+    data class Shield(val antiView: Boolean = false, val captureBlock: Boolean = false)
+
+    private val _shield = MutableStateFlow(Shield())
+    val shield: StateFlow<Shield> = _shield
+
+    private val _privacy = MutableStateFlow<LinkFrame.PrivacyState?>(null)
+    val privacy: StateFlow<LinkFrame.PrivacyState?> = _privacy
+
+    fun setPrivacy(key: String, on: Boolean): Boolean {
+        val cur = _privacy.value ?: return false
+        if (!send(LinkFrame.PrivacySet(key, on))) return false
+        _privacy.value = when (key) {
+            LinkFrame.PRIV_READ -> cur.copy(readOff = on)
+            LinkFrame.PRIV_TYPING -> cur.copy(typingOff = on)
+            LinkFrame.PRIV_ACTIVITY -> cur.copy(activityOff = on)
+            LinkFrame.PRIV_HIDE_LAST -> cur.copy(hideLast = on)
+            LinkFrame.PRIV_NOTIF_REPLY -> cur.copy(notifReply = on)
+            LinkFrame.PRIV_DISCREET -> cur.copy(discreet = on)
+            else -> cur
+        }
+        return true
+    }
 
     @Volatile private var adoptTheme = false
 
@@ -320,7 +351,7 @@ class PhoneLink(
             val phone = device.phone
             val code = pairing
             val mode = when {
-                phone != null -> LinkMode.Resume(phone.keyBytes)
+                phone != null -> LinkMode.Resume(phone.keyBytes, phone.pskBytes)
                 code != null -> LinkMode.Pair(code.token)
                 else -> return
             }
@@ -377,7 +408,8 @@ class PhoneLink(
                 name = "Telefon",
                 host = host,
                 port = port,
-                pairedAt = System.currentTimeMillis()
+                pairedAt = System.currentTimeMillis(),
+                psk = Base64.getEncoder().encodeToString(channel.resumePsk ?: error("brak psk"))
             )
         } else {
             current.copy(host = host, port = port)
@@ -409,7 +441,9 @@ class PhoneLink(
                 }
                 is LinkFrame.ProximityState -> _proximityState.value = frame.state
                 is LinkFrame.ProximitySetup -> _proximitySetup.tryEmit(frame)
+                is LinkFrame.PrivacyState -> _privacy.value = frame
                 is LinkFrame.Profile -> {
+                    _shield.value = Shield(frame.antiView, frame.captureBlock)
                     onProfile(frame)
                     frameListener?.invoke(frame)
                 }

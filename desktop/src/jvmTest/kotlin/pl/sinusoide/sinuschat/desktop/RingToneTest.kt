@@ -9,7 +9,7 @@ class RingToneTest {
 
     @Test
     fun appSoundsDecode() {
-        for (name in listOf("sc_ring_bit", "sc_ring_bit_melodia", "sc_ring_puls", "sc_ringback_puls")) {
+        for (name in listOf("sc_ring_bit", "sc_ring_bit_melodia", "sc_ring_puls", "sc_ringback_puls", "sc_notif_fala", "sc_notif_kropla")) {
             assertTrue(RingTone.decodedLength(name) > 48_000, "nie zdekodowano $name")
         }
     }

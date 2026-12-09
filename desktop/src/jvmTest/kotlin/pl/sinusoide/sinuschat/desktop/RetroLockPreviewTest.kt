@@ -23,28 +23,41 @@ class RetroLockPreviewTest {
     @Test
     fun renderRetroLogin() {
         if (System.getenv("SINUSCHAT_INSTALLER_ART") == null) return
-        val out = File("build/preview").apply { mkdirs() }
+        val out = File("build/preview/aero").apply { mkdirs() }
         val lock = LockManager("lock-preview-retro.bin")
         lock.setPin("482916")
         SinusColors.palette = Themes.retro
         val lang = AppLanguage.PL
-        val scene = ImageComposeScene(1180, 760, Density(1f)) {
-            SinusTheme {
-                CompositionLocalProvider(
-                    LocalStrings provides lang.strings,
-                    LocalChatStrings provides lang.chat,
-                    LocalSettingsStrings provides lang.settings
-                ) {
-                    PinScreen(lock, PinMode.UNLOCK, {}, user = PinUser("Błażej Stosio", "#5288C1", null))
+        val shots = listOf(
+            Triple("lock-unlock", PinMode.UNLOCK, false),
+            Triple("lock-set", PinMode.SET, true),
+            Triple("lock-duress", PinMode.SET_DURESS, true)
+        )
+        try {
+            for ((name, mode, cancel) in shots) {
+                val scene = ImageComposeScene(1180, 720, Density(1f)) {
+                    SinusTheme {
+                        CompositionLocalProvider(
+                            LocalStrings provides lang.strings,
+                            LocalChatStrings provides lang.chat,
+                            LocalSettingsStrings provides lang.settings
+                        ) {
+                            PinScreen(
+                                lock, mode, {}, onCancel = if (cancel) ({}) else null,
+                                user = PinUser("Błażej Stosio", "#5288C1", null)
+                            )
+                        }
+                    }
+                }
+                try {
+                    var t = 0L
+                    while (t < 900L) { scene.render(t * 1_000_000L); t += 16 }
+                    scene.render(t * 1_000_000L).encodeToData(EncodedImageFormat.PNG)?.bytes?.let { File(out, "$name.png").writeBytes(it) }
+                } finally {
+                    scene.close()
                 }
             }
-        }
-        try {
-            var t = 0L
-            while (t < 900L) { scene.render(t * 1_000_000L); t += 16 }
-            scene.render(t * 1_000_000L).encodeToData(EncodedImageFormat.PNG)?.bytes?.let { File(out, "retro-lock.png").writeBytes(it) }
         } finally {
-            scene.close()
             SinusColors.palette = Themes.dark
             lock.wipe()
         }

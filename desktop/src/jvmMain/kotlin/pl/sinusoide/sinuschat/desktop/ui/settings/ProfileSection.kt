@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
@@ -85,79 +87,85 @@ internal fun ProfileSection(link: PhoneLink, store: ChatStore, ps: ProfileString
 
     fun pickPhoto() = onPhoto()
 
-    SectionTitle(ps.profileTitle)
-    Card {
-        Row(
-            Modifier.fillMaxWidth().padding(start = 18.dp, end = 14.dp, top = 18.dp, bottom = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
+    val accent = SinusColors.primary
+    val shape = RoundedCornerShape(SinusColors.radius(22.dp))
+    Spacer(Modifier.height(8.dp))
+    Column(
+        Modifier.fillMaxWidth().clip(shape)
+            .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(accent.copy(alpha = 0x2E / 255f), SinusColors.card)))
+            .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        val press = remember { MutableInteractionSource() }
+        val pressed by press.collectIsPressedAsState()
+        val scale by androidx.compose.animation.core.animateFloatAsState(if (pressed) 0.94f else 1f)
+        Box(
+            Modifier.size(96.dp).graphicsLayer { scaleX = scale; scaleY = scale }
+                .clickable(interactionSource = press, indication = null, enabled = online && !photoBusy, onClick = ::pickPhoto)
+                .pointerHoverIcon(if (online && !photoBusy) PointerIcon.Hand else PointerIcon.Default)
         ) {
-            Box(Modifier.size(84.dp), contentAlignment = Alignment.Center) {
-                Avatar(name.ifBlank { "?" }, profile?.color?.ifBlank { null }, 84.dp, image)
-                if (photoBusy) {
-                    Box(Modifier.size(84.dp).clip(CircleShape).background(Color(0x66000000)), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp, modifier = Modifier.size(30.dp))
-                    }
-                } else if (online) {
-                    Box(
-                        Modifier.align(Alignment.BottomEnd).size(30.dp).shadow(3.dp, CircleShape).clip(CircleShape)
-                            .background(SinusColors.primary).clickable(onClick = ::pickPhoto).pointerHoverIcon(PointerIcon.Hand),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        SinusIcon("ic_camera", Color.White, Modifier.size(17.dp), ps.changePhoto)
-                    }
+            Avatar(name.ifBlank { "?" }, profile?.color?.ifBlank { null }, 96.dp, image)
+            if (photoBusy) {
+                Box(Modifier.size(96.dp).clip(CircleShape).background(Color(0x66000000)), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp, modifier = Modifier.size(30.dp))
                 }
             }
-            Spacer(Modifier.width(18.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    name.ifBlank { "—" }, color = SinusColors.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    if (online) ps.nameDesc else ps.needsPhone,
-                    color = if (online) SinusColors.textSecondary else SinusColors.danger.copy(alpha = 0.9f),
-                    fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 4.dp)
-                )
+            Box(
+                Modifier.align(Alignment.BottomEnd).size(32.dp).clip(CircleShape).background(SinusColors.card).padding(3.dp)
+                    .clip(CircleShape).background(accent),
+                contentAlignment = Alignment.Center
+            ) {
+                SinusIcon("ic_camera", Color.White, Modifier.size(16.dp), ps.changeChip)
             }
         }
-        RowDivider(18.dp)
-        ProfileAction("ic_camera", SinusColors.primary, ps.changePhoto, online && !photoBusy, photoBusy, ::pickPhoto)
-        if (hasPhoto) {
-            RowDivider()
-            ProfileAction("ic_delete", SinusColors.danger, ps.removePhoto, online && !photoBusy, false) { store.removeProfilePhoto() }
+        Text(
+            name.ifBlank { "—" }, color = SinusColors.textPrimary, fontSize = 23.sp, fontWeight = FontWeight.Bold,
+            maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 14.dp)
+        )
+        if (!online) {
+            Text(
+                ps.needsPhone, color = SinusColors.danger.copy(alpha = 0.9f), fontSize = 13.sp, lineHeight = 18.sp,
+                textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp)
+            )
         }
-        RowDivider()
-        ProfileAction("ic_edit", Color(0xFF9B6BE0), ps.changeName, online && !nameBusy, nameBusy, onRename)
+        Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ProfilePill("ic_edit", ps.changeName, online && !nameBusy, nameBusy, onRename)
+            ProfilePill("ic_camera", ps.changeChip, online && !photoBusy, photoBusy, ::pickPhoto)
+        }
     }
 }
 
 @Composable
-private fun ProfileAction(icon: String, color: Color, label: String, enabled: Boolean, working: Boolean, onClick: () -> Unit) {
+private fun ProfilePill(icon: String, label: String, enabled: Boolean, working: Boolean, onClick: () -> Unit) {
+    val accent = SinusColors.primary
     Row(
-        Modifier.fillMaxWidth().alpha(if (enabled || working) 1f else 0.45f)
+        Modifier.alpha(if (enabled || working) 1f else 0.45f).clip(RoundedCornerShape(18.dp))
+            .background(accent.copy(alpha = 0x26 / 255f))
             .clickable(enabled = enabled, onClick = onClick)
             .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
-            .padding(start = 14.dp, end = 14.dp, top = 11.dp, bottom = 11.dp),
+            .padding(start = 14.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconTile(icon, color)
-        Text(label, color = if (color == SinusColors.danger) SinusColors.danger else SinusColors.textPrimary, fontSize = 15.sp, modifier = Modifier.weight(1f))
-        if (working) CircularProgressIndicator(color = SinusColors.primary, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+        if (working) CircularProgressIndicator(color = accent, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+        else SinusIcon(icon, accent, Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, color = accent, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
     }
 }
 
 @Composable
 internal fun PhotoDialog(link: PhoneLink, store: ChatStore, ps: ProfileStrings, onDismiss: () -> Unit, onToast: (String) -> Unit) {
     val profile by link.profile.collectAsState()
-    val original = profile?.color?.ifBlank { null } ?: pl.sinusoide.sinuschat.desktop.ui.chat.AvatarColors.PALETTE[0]
-    val hadPhoto = profile?.avatar?.isNotEmpty() == true
+    val original = remember { profile?.color?.ifBlank { null } ?: pl.sinusoide.sinuschat.desktop.ui.chat.AvatarColors.PALETTE[0] }
+    val hadPhoto = remember { profile?.avatar?.isNotEmpty() == true }
     val current = rememberAvatar(store, "", if (hadPhoto) LinkFrame.AVATAR_ME else "")
     var picked by remember { mutableStateOf(original) }
     var pending by remember { mutableStateOf<java.io.File?>(null) }
     var pendingImage by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     var remove by remember { mutableStateOf(false) }
     val hasPhoto = pending != null || (hadPhoto && !remove)
-    val changed = !picked.equals(original, ignoreCase = true) || pending != null || (remove && hadPhoto)
+    val changed = !picked.removePrefix("#").equals(original.removePrefix("#"), ignoreCase = true) || pending != null || (remove && hadPhoto)
     val name = profile?.name.orEmpty().ifBlank { "?" }
     fun choose() {
         val file = MediaActions.chooseOpen(ps.chooseImage).firstOrNull() ?: return
@@ -262,9 +270,14 @@ private fun PhotoChip(icon: String, label: String, tint: Color, onClick: () -> U
 }
 
 @Composable
-internal fun RenameDialog(current: String, ps: ProfileStrings, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+internal fun RenameDialog(link: PhoneLink, store: ChatStore, ps: ProfileStrings, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    val profile by link.profile.collectAsState()
+    val current = remember { profile?.name.orEmpty() }
+    val hadPhoto = profile?.avatar?.isNotEmpty() == true
+    val photo = rememberAvatar(store, "", if (hadPhoto) LinkFrame.AVATAR_ME else "")
     var value by remember { mutableStateOf(TextFieldValue(current, TextRange(current.length))) }
     val focus = remember { FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val trimmed = value.text.trim()
     val problem = when {
@@ -276,6 +289,7 @@ internal fun RenameDialog(current: String, ps: ProfileStrings, onDismiss: () -> 
     fun save() {
         if (ok) onSave(trimmed)
     }
+    val accent = SinusColors.primary
     val shape = RoundedCornerShape(SinusColors.radius(22.dp))
     Box(
         Modifier.fillMaxSize().background(Color(0x66000000))
@@ -286,74 +300,75 @@ internal fun RenameDialog(current: String, ps: ProfileStrings, onDismiss: () -> 
             Modifier.padding(24.dp).widthIn(max = 440.dp).fillMaxWidth().dialogIn()
                 .shadow(16.dp, shape).clip(shape).background(SinusColors.card).border(1.dp, SinusColors.border, shape)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-                .padding(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 18.dp)
+                .padding(start = 24.dp, end = 24.dp, top = 22.dp, bottom = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(ps.changeName, color = SinusColors.textPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                IconAction("ic_close", ps.cancel, SinusColors.textSecondary, onClick = onDismiss)
-            }
-            Text(ps.nameDesc, color = SinusColors.textSecondary, fontSize = 13.5.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 2.dp, bottom = 14.dp))
+            Text(ps.changeName, color = SinusColors.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Text(
+                ps.nameDesc, color = SinusColors.textSecondary, fontSize = 13.5.sp, textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 6.dp, bottom = 20.dp)
+            )
+            Avatar(trimmed.ifEmpty { current.ifBlank { "?" } }, profile?.color?.ifBlank { null }, 88.dp, photo.takeIf { hadPhoto })
+            Spacer(Modifier.height(20.dp))
+            val error = problem != null
             val fieldShape = RoundedCornerShape(SinusColors.radius(16.dp))
             Column(
                 Modifier.fillMaxWidth().clip(fieldShape).background(SinusColors.surfaceVariant)
-                    .border(1.5.dp, if (problem != null && value.text.isNotEmpty()) SinusColors.danger else SinusColors.primary.copy(alpha = 0.7f), fieldShape)
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .border(1.5.dp, when {
+                        error -> SinusColors.danger
+                        focused -> accent
+                        else -> Color.Transparent
+                    }, fieldShape)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
-                Text(ps.nameLabel, color = SinusColors.primary, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                Box(Modifier.fillMaxWidth().heightIn(min = 26.dp).padding(top = 2.dp), contentAlignment = Alignment.CenterStart) {
-                    if (value.text.isEmpty()) Text(ps.nameHint, color = SinusColors.textMuted, fontSize = 16.sp)
+                Row(Modifier.fillMaxWidth()) {
+                    Text(ps.nameLabel, color = accent, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    Text("${value.text.length}/${LinkFrame.NAME_MAX}", color = SinusColors.textSecondary, fontSize = 12.sp)
+                }
+                Box(Modifier.fillMaxWidth().heightIn(min = 28.dp).padding(vertical = 4.dp), contentAlignment = Alignment.CenterStart) {
+                    if (value.text.isEmpty()) Text(ps.nameHint, color = SinusColors.textMuted, fontSize = 17.sp)
                     BasicTextField(
                         value = value,
                         onValueChange = { if (it.text.length <= LinkFrame.NAME_MAX) value = it.copy(text = it.text.replace("\n", " ")) },
                         singleLine = true,
-                        textStyle = TextStyle(color = SinusColors.textPrimary, fontSize = 16.sp),
-                        cursorBrush = SolidColor(SinusColors.primary),
-                        modifier = Modifier.fillMaxWidth().focusRequester(focus).onPreviewKeyEvent { e ->
-                            if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                            when (e.key) {
-                                Key.Enter, Key.NumPadEnter -> {
-                                    save()
-                                    true
+                        textStyle = TextStyle(color = SinusColors.textPrimary, fontSize = 17.sp),
+                        cursorBrush = SolidColor(accent),
+                        modifier = Modifier.fillMaxWidth().focusRequester(focus)
+                            .onFocusChanged { focused = it.isFocused }
+                            .onPreviewKeyEvent { e ->
+                                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                when (e.key) {
+                                    Key.Enter, Key.NumPadEnter -> {
+                                        save()
+                                        true
+                                    }
+                                    Key.Escape -> {
+                                        onDismiss()
+                                        true
+                                    }
+                                    else -> false
                                 }
-                                Key.Escape -> {
-                                    onDismiss()
-                                    true
-                                }
-                                else -> false
                             }
-                        }
                     )
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp, start = 4.dp, end = 4.dp)) {
-                Text(
-                    if (value.text.isNotEmpty()) problem.orEmpty() else "", color = SinusColors.danger, fontSize = 12.sp,
-                    modifier = Modifier.weight(1f)
-                )
-                Text("${value.text.length}/${LinkFrame.NAME_MAX}", color = SinusColors.textMuted, fontSize = 12.sp, textAlign = TextAlign.End)
+            Text(
+                problem.orEmpty(), color = SinusColors.danger, fontSize = 12.sp,
+                modifier = Modifier.fillMaxWidth().alpha(if (error) 1f else 0f).padding(start = 4.dp, top = 6.dp, bottom = 18.dp)
+            )
+            Box(
+                Modifier.fillMaxWidth().alpha(if (ok) 1f else 0.45f).clip(RoundedCornerShape(SinusColors.radius(26.dp))).background(accent)
+                    .clickable(enabled = ok, onClick = ::save)
+                    .pointerHoverIcon(if (ok) PointerIcon.Hand else PointerIcon.Default).padding(vertical = 14.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(ps.save, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             }
-            Spacer(Modifier.height(14.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                val hover = remember { MutableInteractionSource() }
-                val hovered by hover.collectIsHoveredAsState()
-                Text(
-                    ps.cancel, color = SinusColors.textSecondary, fontSize = 15.sp,
-                    modifier = Modifier.clip(RoundedCornerShape(SinusColors.radius(12.dp)))
-                        .background(if (hovered) SinusColors.palette.overlay else Color.Transparent)
-                        .clickable(interactionSource = hover, indication = null, onClick = onDismiss)
-                        .pointerHoverIcon(PointerIcon.Hand).padding(horizontal = 14.dp, vertical = 10.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                Box(
-                    Modifier.clip(RoundedCornerShape(SinusColors.radius(22.dp)))
-                        .background(if (ok) SinusColors.primary else SinusColors.primary.copy(alpha = 0.4f))
-                        .clickable(enabled = ok, onClick = ::save)
-                        .pointerHoverIcon(if (ok) PointerIcon.Hand else PointerIcon.Default)
-                        .padding(horizontal = 22.dp, vertical = 10.dp)
-                ) {
-                    Text(ps.save, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                }
-            }
+            Text(
+                ps.cancel, color = SinusColors.textSecondary, fontSize = 15.sp, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(SinusColors.radius(12.dp))).clickable(onClick = onDismiss)
+                    .pointerHoverIcon(PointerIcon.Hand).padding(top = 14.dp, bottom = 4.dp)
+            )
         }
     }
 }

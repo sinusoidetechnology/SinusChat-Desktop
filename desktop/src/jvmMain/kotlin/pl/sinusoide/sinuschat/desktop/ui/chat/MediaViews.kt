@@ -360,7 +360,7 @@ private fun ViewOnceRow(store: ChatStore, m: ChatMessage, onOpen: () -> Unit) {
     val s = LocalChatStrings.current
     val sending = sendingOf(store, m)
     val vs = pl.sinusoide.sinuschat.desktop.i18n.ViewOnceStrings.of(s)
-    val fg = if (m.mine) SinusColors.onBubbleMine else SinusColors.primary
+    val fg = if (m.mine) onMineColor else SinusColors.primary
     val title = when {
         m.viewed -> vs.opened
         m.kind == ChatMessage.KIND_VIDEO -> s.viewOnceVideo
@@ -387,7 +387,7 @@ private fun ViewOnceRow(store: ChatStore, m: ChatMessage, onOpen: () -> Unit) {
         Spacer(Modifier.width(10.dp))
         Text(
             title,
-            color = if (m.mine) SinusColors.onBubbleMine else SinusColors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold
+            color = if (m.mine) onMineColor else SinusColors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold
         )
     }
 }
@@ -516,10 +516,15 @@ fun AlbumGrid(store: ChatStore, items: List<ChatMessage>, onOpenImage: (ChatMess
     val half = (width - gap) / 2
     val shown = items.take(4)
     val more = items.size - shown.size
+    val phone by store.sending.collectAsState()
+    val local by store.uploads.itemProgress.collectAsState()
+    val sendings = items.map { store.sendProgress(it, phone, local) }
+    val pending = sendings.count { it != null }
     @Composable
     fun tile(index: Int, w: Dp, h: Dp) {
-        AlbumTile(store, shown[index], w, h, if (index == shown.lastIndex) more else 0, onOpenImage)
+        AlbumTile(store, shown[index], w, h, if (index == shown.lastIndex) more else 0, pending > 0, onOpenImage)
     }
+    Box(contentAlignment = Alignment.Center) {
     Column(Modifier.clip(RoundedCornerShape(14.dp)), verticalArrangement = Arrangement.spacedBy(gap)) {
         when (shown.size) {
             1 -> tile(0, width, width * 0.6f)
@@ -546,10 +551,23 @@ fun AlbumGrid(store: ChatStore, items: List<ChatMessage>, onOpenImage: (ChatMess
             }
         }
     }
+    if (pending > 0) {
+        val total = sendings.sumOf { (it?.coerceAtLeast(0f) ?: 1f).toDouble() }.toFloat() / items.size
+        val anyKnown = sendings.any { it != null && it >= 0f }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            SendDisc(56.dp, if (anyKnown || pending < items.size) total else -1f)
+            Spacer(Modifier.height(6.dp))
+            Box(Modifier.clip(RoundedCornerShape(10.dp)).background(chip).padding(horizontal = 9.dp, vertical = 3.dp)) {
+                Text(LocalMediaStrings.current.albumSent(items.size - pending, items.size),
+                    color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+    }
 }
 
 @Composable
-private fun AlbumTile(store: ChatStore, m: ChatMessage, w: Dp, h: Dp, more: Int, onOpenImage: (ChatMessage) -> Unit) {
+private fun AlbumTile(store: ChatStore, m: ChatMessage, w: Dp, h: Dp, more: Int, groupSending: Boolean, onOpenImage: (ChatMessage) -> Unit) {
     val img = thumbOf(store, m)
     val progress by store.media.progress.collectAsState()
     val gone by store.media.gone.collectAsState()
@@ -571,7 +589,7 @@ private fun AlbumTile(store: ChatStore, m: ChatMessage, w: Dp, h: Dp, more: Int,
     ) {
         if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         when {
-            sending != null -> SendDisc(44.dp, sending)
+            sending != null -> if (!groupSending) SendDisc(44.dp, sending)
             p != null -> Disc("ic_download", 44.dp, p)
             missing -> Disc("ic_no_media", 44.dp, null)
             img == null -> Disc("ic_download", 44.dp, null)
@@ -604,8 +622,8 @@ private fun DocCard(store: ChatStore, m: ChatMessage) {
         }
     ).filter { it.isNotEmpty() }.joinToString("  ·  ")
     val onDark = m.mine || SinusColors.palette.dark
-    val ink = if (m.mine) SinusColors.onBubbleMine else SinusColors.textPrimary
-    val iconInk = if (onDark && SinusColors.onBubbleMine == Color.White) Color.White else SinusColors.primary
+    val ink = if (m.mine) onMineColor else SinusColors.textPrimary
+    val iconInk = if (onDark && onMineColor == Color.White) Color.White else SinusColors.primary
     Row(
         Modifier.width(260.dp).clip(RoundedCornerShape(SinusColors.radius(12.dp))).background(if (onDark) Color(0x30FFFFFF) else Color(0x12000000))
             .clickable {
@@ -663,8 +681,8 @@ private fun VoiceRow(store: ChatStore, m: ChatMessage) {
         else -> playing.positionMs
     }
     val fraction = if (playing != null && total > 0) (positionMs.toFloat() / total).coerceIn(0f, 1f) else 0f
-    val accent = if (m.mine) SinusColors.onBubbleMine else SinusColors.primary
-    val unplayed = if (m.mine) SinusColors.onBubbleMine.copy(alpha = 0.4f) else SinusColors.textSecondary.copy(alpha = 0x55 / 255f)
+    val accent = if (m.mine) onMineColor else SinusColors.primary
+    val unplayed = if (m.mine) onMineColor.copy(alpha = 0.4f) else SinusColors.textSecondary.copy(alpha = 0x55 / 255f)
     Row(
         Modifier.width(240.dp).padding(start = 9.dp, end = 11.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -682,7 +700,7 @@ private fun VoiceRow(store: ChatStore, m: ChatMessage) {
         VoiceWave(m.id, fraction, playing?.playing == true, accent, unplayed, Modifier.weight(1f).padding(horizontal = 8.dp).height(28.dp))
         Text(
             MediaActions.formatDuration(if (playing != null && positionMs > 0) positionMs else total),
-            color = if (m.mine) SinusColors.onBubbleMine.copy(alpha = 0.8f) else SinusColors.textSecondary, fontSize = 14.sp,
+            color = if (m.mine) onMineColor.copy(alpha = 0.8f) else SinusColors.textSecondary, fontSize = 14.sp,
             modifier = Modifier.padding(start = 4.dp)
         )
     }
@@ -748,9 +766,11 @@ fun ImageViewer(store: ChatStore, m: ChatMessage, onClose: () -> Unit) {
         contentAlignment = Alignment.Center
     ) {
         val shown = full ?: thumb
+        val zoom = remember(m.id, full != null) { ZoomState() }
         if (shown != null) {
-            Image(shown, null, Modifier.fillMaxSize().padding(horizontal = 40.dp, vertical = 64.dp), contentScale = ContentScale.Fit)
+            ZoomableImage(shown, Modifier.fillMaxSize().padding(horizontal = 40.dp, vertical = 64.dp), zoom, onTap = onClose)
         }
+        ZoomBadge(zoom, Modifier.align(Alignment.BottomEnd).padding(18.dp))
         val p = progress[m.id]
         if (full == null && error == null) {
             SineRing(p, Modifier.size(64.dp), color = Color.White, disc = Color.Transparent)

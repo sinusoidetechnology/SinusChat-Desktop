@@ -411,7 +411,7 @@ internal fun StoragePage(store: ChatStore?, onOpen: (StorageFilter) -> Unit = {}
                 StorageUsage.Kind.DOCUMENT -> Triple("ic_document", orange, ss.kindDocs)
             }
             UsageRow({ IconTile(icon, color) }, label, ss.files(k.count), MediaActions.formatSize(k.bytes).ifEmpty { "0 B" },
-                k.bytes.toFloat() / max, color, track) { onOpen(StorageFilter(k.kind, null, label)) }
+                k.bytes.toFloat() / max, color, track, if (k.count > 0) { { onOpen(StorageFilter(k.kind, null, label)) } } else null)
         }
     }
 
@@ -575,6 +575,7 @@ private fun UsageRow(
             Text(subtitle, color = SinusColors.textSecondary, fontSize = 12.5.sp, modifier = Modifier.padding(top = 1.dp, bottom = 7.dp))
             Bar(fraction, barColor, track, 5.dp)
         }
+        if (onClick != null) SinusIcon("ic_chevron_right", SinusColors.textSecondary, Modifier.padding(start = 6.dp).size(20.dp))
     }
 }
 

@@ -1,38 +1,45 @@
 package pl.sinusoide.sinuschat.desktop.i18n
 
 class RetroLockStrings(
-    val hint: String,
-    val placeholder: String
+    val locked: String,
+    val placeholder: String,
+    val welcome: String
 ) {
     companion object {
         val PL = RetroLockStrings(
-            hint = "Aby rozpocząć, wpisz swój PIN",
-            placeholder = "Wpisz PIN"
+            locked = "Zablokowano",
+            placeholder = "Wpisz PIN",
+            welcome = "Witaj"
         )
 
         val EN = RetroLockStrings(
-            hint = "To begin, enter your PIN",
-            placeholder = "Enter PIN"
+            locked = "Locked",
+            placeholder = "Enter PIN",
+            welcome = "Welcome"
         )
 
         val CS = RetroLockStrings(
-            hint = "Pro začátek zadejte svůj PIN",
-            placeholder = "Zadejte PIN"
+            locked = "Uzamčeno",
+            placeholder = "Zadejte PIN",
+            welcome = "Vítejte"
         )
 
         val UK = RetroLockStrings(
-            hint = "Щоб почати, введіть свій PIN",
-            placeholder = "Введіть PIN"
+            locked = "Заблоковано",
+            placeholder = "Введіть PIN",
+            welcome = "Вітаємо"
         )
 
         val DE = RetroLockStrings(
-            hint = "Geben Sie zum Starten Ihre PIN ein",
-            placeholder = "PIN eingeben"
+            locked = "Gesperrt",
+            placeholder = "PIN eingeben",
+            welcome = "Willkommen"
         )
 
         val ZH = RetroLockStrings(
-            hint = "請輸入 PIN 碼以開始",
-            placeholder = "輸入 PIN 碼"
+            locked = "已鎖定",
+            placeholder = "輸入 PIN 碼",
+            welcome = "歡迎"
         )
 
         fun of(chat: ChatStrings): RetroLockStrings = when (chat) {

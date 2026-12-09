@@ -14,26 +14,26 @@ import org.jetbrains.skia.EncodedImageFormat
 import pl.sinusoide.sinuschat.desktop.ui.SinusColors
 import pl.sinusoide.sinuschat.desktop.ui.SinusTheme
 import pl.sinusoide.sinuschat.desktop.ui.Themes
-import pl.sinusoide.sinuschat.desktop.ui.xp.XpCaption
-import pl.sinusoide.sinuschat.desktop.ui.xp.XpFrameBorder
+import pl.sinusoide.sinuschat.desktop.ui.aero.AeroCaption
+import pl.sinusoide.sinuschat.desktop.ui.aero.AeroFrame
 import java.io.File
 import kotlin.test.Test
 
-class XpPreviewTest {
+class AeroPreviewTest {
 
     @Test
-    fun renderXpFrame() {
+    fun renderAeroFrame() {
         if (System.getenv("SINUSCHAT_INSTALLER_ART") == null) return
-        val out = File("build/preview/xp").apply { mkdirs() }
+        val out = File("build/preview/aero").apply { mkdirs() }
         val before = SinusColors.palette
         SinusColors.palette = Themes.retro
         try {
             for ((name, active, maximized) in listOf(Triple("active", true, false), Triple("inactive", false, false), Triple("maximized", true, true))) {
-                val scene = ImageComposeScene(520, 220, Density(1f)) {
+                val scene = ImageComposeScene(1240, 520, Density(2f)) {
                     SinusTheme {
-                        XpFrameBorder(active, maximized, caption = { XpCaption("SinusChat", appIcon(), active, maximized, {}, {}, {}) }) {
+                        AeroFrame(active, maximized, caption = { AeroCaption("SinusChat", appIcon(), active, maximized, {}, {}, {}) }) {
                             Box(Modifier.fillMaxSize().background(SinusColors.backgroundSolid).padding(16.dp)) {
-                                Text("Zażółć gęślą jaźń 123 — Tahoma", color = SinusColors.textPrimary, fontSize = 15.sp)
+                                Text("Zażółć gęślą jaźń 123 — Segoe UI", color = SinusColors.textPrimary, fontSize = 15.sp)
                             }
                         }
                     }

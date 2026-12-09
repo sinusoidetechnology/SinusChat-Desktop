@@ -193,7 +193,7 @@ internal fun DiagnosticsPage(link: PhoneLink, store: ChatStore?, lock: LockManag
         }
         Box(Modifier.size(64.dp).clip(CircleShape).background(color.copy(alpha = 0x26 / 255f)), contentAlignment = Alignment.Center) {
             when {
-                list == null -> CircularProgressIndicator(color = SinusColors.primary, strokeWidth = 3.dp, modifier = Modifier.size(36.dp))
+                list == null -> pl.sinusoide.sinuschat.desktop.ui.anim.SineRing(null, Modifier.size(40.dp), color = SinusColors.primary, disc = Color.Transparent)
                 problems > 0 -> SinusIcon("ic_warning", dOrange, Modifier.size(32.dp))
                 else -> SinusIcon("ic_check", dGreen, Modifier.size(32.dp))
             }
@@ -289,7 +289,7 @@ private fun CheckRow(r: CheckItem) {
                 modifier = Modifier.padding(top = 2.dp)
             )
             if (r.fix != null && r.onFix != null && r.busy) {
-                CircularProgressIndicator(color = SinusColors.primary, strokeWidth = 2.5.dp, modifier = Modifier.padding(top = 10.dp).size(24.dp))
+                pl.sinusoide.sinuschat.desktop.ui.anim.SineRing(null, Modifier.padding(top = 10.dp).size(28.dp), color = SinusColors.primary, disc = Color.Transparent)
             } else if (r.fix != null && r.onFix != null) {
                 Text(
                     r.fix, color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Bold,

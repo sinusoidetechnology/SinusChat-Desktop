@@ -231,14 +231,14 @@ private fun ActiveCall(store: ChatStore, c: CallManager.CallUi, s: CallStrings) 
                 RoundAction("ic_call_end", s.end, Red, 58.dp) { calls.hangup() }
             }
         }
-        if (picking && c.phase == CallManager.Phase.CONNECTED) SharePicker(store, s) { picking = false }
+        if (picking && c.phase == CallManager.Phase.CONNECTED) SharePicker(s, { store.calls.shareTargets() }, { store.calls.startShare(it) }) { picking = false }
     }
 }
 
 @Composable
-private fun SharePicker(store: ChatStore, s: CallStrings, onDone: () -> Unit) {
+internal fun SharePicker(s: CallStrings, load: () -> List<ShareTarget>, onPick: (ShareTarget) -> Unit, onDone: () -> Unit) {
     val targets by produceState<List<ShareTarget>?>(null) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { store.calls.shareTargets() }
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { load() }
     }
     Box(
         Modifier.fillMaxSize().background(Color(0x99000000))
@@ -262,14 +262,14 @@ private fun SharePicker(store: ChatStore, s: CallStrings, onDone: () -> Unit) {
                     if (screens.isNotEmpty()) item { SectionLabel(s.screens) }
                     items(screens.size) { i ->
                         ShareRow("ic_screen_share", s.screenName(i + 1)) {
-                            store.calls.startShare(screens[i])
+                            onPick(screens[i])
                             onDone()
                         }
                     }
                     if (windows.isNotEmpty()) item { SectionLabel(s.windows) }
                     items(windows) { w ->
                         ShareRow("ic_document", w.title) {
-                            store.calls.startShare(w)
+                            onPick(w)
                             onDone()
                         }
                     }
@@ -305,7 +305,7 @@ private fun ShareRow(icon: String, title: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun VideoView(image: ImageBitmap, rotation: Int, mirror: Boolean, modifier: Modifier) {
+internal fun VideoView(image: ImageBitmap, rotation: Int, mirror: Boolean, modifier: Modifier) {
     Canvas(modifier) {
         val turned = rotation % 180 != 0
         val iw = if (turned) image.height else image.width
@@ -330,7 +330,7 @@ private fun VideoView(image: ImageBitmap, rotation: Int, mirror: Boolean, modifi
 }
 
 @Composable
-private fun RoundAction(icon: String, label: String, color: Color, size: Dp, onClick: () -> Unit) {
+internal fun RoundAction(icon: String, label: String, color: Color, size: Dp, onClick: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier.size(size).clip(CircleShape).background(color).clickable(onClick = onClick).pointerHoverIcon(PointerIcon.Hand),
@@ -344,7 +344,7 @@ private fun RoundAction(icon: String, label: String, color: Color, size: Dp, onC
 }
 
 @Composable
-private fun ToggleAction(icon: String, label: String, active: Boolean, onClick: () -> Unit) {
+internal fun ToggleAction(icon: String, label: String, active: Boolean, onClick: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier.size(52.dp).clip(CircleShape).background(if (active) Color(0xF2FFFFFF) else Color(0x29FFFFFF))

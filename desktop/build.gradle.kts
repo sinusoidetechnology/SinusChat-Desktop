@@ -6,6 +6,11 @@ import java.security.Signature
 import java.security.spec.PKCS8EncodedKeySpec
 import java.util.Base64
 
+buildscript {
+    repositories { mavenCentral() }
+    dependencies { classpath("org.bouncycastle:bcprov-jdk18on:1.80") }
+}
+
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.kotlin.compose)
@@ -13,7 +18,8 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-val appVersion = "1.0"
+val appVersion = "1.1"
+val appBuild = 2
 
 val hostOs = System.getProperty("os.name").lowercase()
 val hostArm = System.getProperty("os.arch").lowercase().let { it == "aarch64" || it == "arm64" }
@@ -33,12 +39,14 @@ val installerVersion = appVersion.split('.').map { it.trim() }.let { parts -> (p
 val generateVersion by tasks.registering {
     val out = layout.buildDirectory.dir("generated/version")
     val version = appVersion
+    val build = appBuild
     inputs.property("version", version)
+    inputs.property("build", build)
     outputs.dir(out)
     doLast {
         val file = out.get().file("sinuschat-version.properties").asFile
         file.parentFile.mkdirs()
-        file.writeText("version=$version\n")
+        file.writeText("version=$version\nbuild=$build\n")
     }
 }
 
@@ -86,6 +94,7 @@ kotlin {
             implementation(libs.compose.material3)
             implementation(libs.kotlinx.coroutines.swing)
             implementation(libs.zxing.core)
+            implementation("org.bouncycastle:bcprov-jdk18on:1.80")
             implementation(libs.jmdns)
             implementation(libs.jna.platform)
             implementation(libs.webrtc.java)
@@ -187,7 +196,7 @@ tasks.register("packageSetup") {
     description = "Buduje instalator SinusChat-Setup (Inno Setup)"
     dependsOn("createDistributable")
     val version = appVersion
-    val numeric = installerVersion
+    val numeric = "$installerVersion.$appBuild"
     val script = project.file("installer/sinuschat.iss")
     val source = layout.buildDirectory.dir("compose/binaries/main/app/SinusChat").get().asFile
     val out = layout.buildDirectory.dir("compose/binaries/main/setup").get().asFile
@@ -234,6 +243,25 @@ tasks.register("updateKeygen") {
     }
 }
 
+tasks.register("updateKeygenPq") {
+    group = "release"
+    description = "Tworzy klucz ML-DSA-65 do podpisywania aktualizacji SinusChat-Desktop"
+    val dir = releaseDir
+    doLast {
+        val private = File(dir, "update-mldsa.key")
+        val public = File(dir, "update-mldsa.pub")
+        if (private.exists()) throw GradleException("Klucz już istnieje: $private")
+        dir.mkdirs()
+        val bc = org.bouncycastle.jce.provider.BouncyCastleProvider()
+        val pair = KeyPairGenerator.getInstance("ML-DSA-65", bc).generateKeyPair()
+        private.writeText(Base64.getEncoder().encodeToString(pair.private.encoded))
+        val pub = Base64.getEncoder().encodeToString(pair.public.encoded)
+        public.writeText(pub)
+        println("Klucz prywatny zapisany w $private")
+        println("Klucz publiczny zapisany w $public")
+    }
+}
+
 tasks.register("updateManifest") {
     group = "release"
     description = "Zbiera instalatory, liczy SHA-256 i podpisuje desktop-latest.json"
@@ -244,11 +272,17 @@ tasks.register("updateManifest") {
     val changelog = findProperty("changelog") as String?
     val extraDir = (findProperty("packagesDir") as String?)?.let { File(it) }
     val keyFile = File(releaseDir, "update-ed25519.key")
+    val pqKeyFile = File(releaseDir, "update-mldsa.key")
     doLast {
         val keyText = System.getenv("SINUSCHAT_UPDATE_KEY")?.trim()?.ifEmpty { null }
             ?: keyFile.takeIf { it.exists() }?.readText()?.trim()
             ?: throw GradleException("Brak klucza: uruchom updateKeygen albo ustaw SINUSCHAT_UPDATE_KEY")
         val key = KeyFactory.getInstance("Ed25519").generatePrivate(PKCS8EncodedKeySpec(Base64.getDecoder().decode(keyText)))
+        val pqText = System.getenv("SINUSCHAT_UPDATE_PQ_KEY")?.trim()?.ifEmpty { null }
+            ?: pqKeyFile.takeIf { it.exists() }?.readText()?.trim()
+            ?: throw GradleException("Brak klucza ML-DSA: uruchom updateKeygenPq albo ustaw SINUSCHAT_UPDATE_PQ_KEY")
+        val bc = org.bouncycastle.jce.provider.BouncyCastleProvider()
+        val pqKey = KeyFactory.getInstance("ML-DSA", bc).generatePrivate(PKCS8EncodedKeySpec(Base64.getDecoder().decode(pqText)))
         fun platform(f: File): String? {
             val n = f.name.lowercase()
             val arm = "arm64" in n || "aarch64" in n || (hostArm && "x64" !in n && "x86_64" !in n && "amd64" !in n)
@@ -305,6 +339,10 @@ tasks.register("updateManifest") {
         signer.initSign(key)
         signer.update(bytes)
         File(out, "desktop-latest.json.sig").writeText(Base64.getEncoder().encodeToString(signer.sign()))
+        val pqSigner = Signature.getInstance("ML-DSA", bc)
+        pqSigner.initSign(pqKey)
+        pqSigner.update(bytes)
+        File(out, "desktop-latest.json.pqsig").writeText(Base64.getEncoder().encodeToString(pqSigner.sign()))
         if (found.isEmpty()) println("Nie znaleziono instalatorów, manifest nie zawiera paczek")
         println("Gotowe: $out")
     }

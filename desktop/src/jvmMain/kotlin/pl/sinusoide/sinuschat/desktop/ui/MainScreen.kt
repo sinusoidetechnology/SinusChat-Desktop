@@ -67,7 +67,8 @@ fun MainScreen(
     onUnpair: () -> Unit,
     onHelp: () -> Unit = {},
     issue: String? = null,
-    onSettings: () -> Unit = {}
+    onSettings: () -> Unit = {},
+    ai: pl.sinusoide.sinuschat.desktop.ai.AiStore? = null
 ) {
     if (state is LinkState.Searching && state.rejected) {
         SearchingScreen(state, onUnpair)
@@ -78,6 +79,9 @@ fun MainScreen(
     val openConv by store.openConv.collectAsState()
     val locked by store.phoneLocked.collectAsState()
     val connected = state is LinkState.Connected
+    var sinia by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(openConv) { if (openConv != null) sinia = false }
+    val siniaLabel = remember(language) { pl.sinusoide.sinuschat.desktop.i18n.SiniaStrings.of(language.chat).open }
 
     Column(Modifier.fillMaxSize().background(SinusColors.background)) {
         AnimatedVisibility(visible = !connected, enter = Anim.barIn, exit = Anim.barOut) {
@@ -93,12 +97,19 @@ fun MainScreen(
                 hidePreviews = hidePreviews,
                 openConv = openConv,
                 locale = language.locale,
-                onOpen = store::open,
-                actions = { IconAction("ic_settings", LocalSettingsStrings.current.settingsTitle, SinusColors.textSecondary, onClick = onSettings) },
+                onOpen = { id ->
+                    sinia = false
+                    store.open(id)
+                },
+                actions = {
+                    if (ai != null) IconAction("ic_sinia", siniaLabel, if (sinia) SinusColors.primary else SinusColors.textSecondary) { sinia = !sinia }
+                    IconAction("ic_settings", LocalSettingsStrings.current.settingsTitle, SinusColors.textSecondary, onClick = onSettings)
+                },
                 modifier = Modifier.width(340.dp).fillMaxHeight()
             )
             Box(Modifier.width(1.dp).fillMaxHeight().background(SinusColors.border))
             val pane = when {
+                sinia && ai != null -> PANE_SINIA
                 connected && locked -> PANE_LOCKED
                 else -> openConv ?: PANE_EMPTY
             }
@@ -111,6 +122,7 @@ fun MainScreen(
                 modifier = Modifier.weight(1f).fillMaxHeight()
             ) { p ->
                 when (p) {
+                    PANE_SINIA -> ai?.let { pl.sinusoide.sinuschat.desktop.ui.ai.SiniaPane(it, language.locale) { sinia = false } }
                     PANE_LOCKED -> LockedPane()
                     PANE_EMPTY -> EmptyPane()
                     else -> ChatView(store, chats.firstOrNull { it.id == p }, p, focused && connected, language.locale)
@@ -122,6 +134,7 @@ fun MainScreen(
 
 private const val PANE_LOCKED = "\u0000locked"
 private const val PANE_EMPTY = "\u0000empty"
+private const val PANE_SINIA = "\u0000sinia"
 
 @Composable
 private fun StatusBanner(text: String, searching: Boolean, trailing: @Composable () -> Unit = {}) {

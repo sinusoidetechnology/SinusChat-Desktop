@@ -117,7 +117,11 @@ interface BleScanner {
     fun stop()
 
     companion object {
-        fun platform(): BleScanner? = if (Platform.isWindows) WindowsBleScanner() else null
+        fun platform(): BleScanner? = when {
+            Platform.isWindows -> WindowsBleScanner()
+            Platform.isLinux && LinuxBleScanner.available() -> LinuxBleScanner()
+            else -> null
+        }
 
         fun parse(line: String): Event? {
             val parts = line.trim().split(' ')

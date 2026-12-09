@@ -169,9 +169,10 @@ internal fun LanguagePage(link: PhoneLink, onOverlay: ((@Composable () -> Unit)?
     Card {
         LangOption(
             { IconTile("ic_language", SinusColors.primary) },
-            s.langSystem, s.langSystemDesc(system.displayName), followsSystem
+            s.langSystem, s.langSystemDesc(system.displayName), followsSystem || chosen == system.code
         ) { link.setLanguage(null) }
         for (lang in AppLanguage.entries) {
+            if (lang == system) continue
             RowDivider()
             val native = lang.displayName
             val local = localName(ls, lang)

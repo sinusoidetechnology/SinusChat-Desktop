@@ -52,6 +52,7 @@ class DesktopUpdater(
     private val dir: File = updatesDir(),
     private val manifestUrl: String = MANIFEST_URL,
     private val publicKey: String = UpdateManifests.PUBLIC_KEY,
+    private val pqPublicKey: String = UpdateManifests.PQ_PUBLIC_KEY,
     private val platformKeys: List<String> = UpdateManifests.platformKeys()
 ) {
 
@@ -335,8 +336,9 @@ class DesktopUpdater(
     private fun fetchManifest(): UpdateManifest? {
         val data = readSmall(manifestUrl)
         val sig = String(readSmall("$manifestUrl.sig"), Charsets.US_ASCII).trim()
-        if (runCatching { Base64.getDecoder().decode(sig) }.isFailure) return null
-        return UpdateManifests.parse(data, sig, publicKey)
+        val pqSig = String(readSmall("$manifestUrl.pqsig"), Charsets.US_ASCII).trim()
+        if (runCatching { Base64.getDecoder().decode(sig); Base64.getDecoder().decode(pqSig) }.isFailure) return null
+        return UpdateManifests.parse(data, sig, pqSig, publicKey, pqPublicKey)
     }
 
     private fun fileName(pkg: UpdatePackage): String {

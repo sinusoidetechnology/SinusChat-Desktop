@@ -20,7 +20,8 @@ class MediaStrings(
     val remove: String,
     val captionHint: String,
     val voiceFailed: String,
-    val close: String
+    val close: String,
+    val albumSent: (Int, Int) -> String
 ) {
     companion object {
         val PL = MediaStrings(
@@ -41,7 +42,8 @@ class MediaStrings(
             remove = "Usuń",
             captionHint = "Dodaj podpis…",
             voiceFailed = "Nie udało się odtworzyć wiadomości głosowej.",
-            close = "Zamknij"
+            close = "Zamknij",
+            albumSent = { a, b -> "Wysłano $a / $b" }
         )
 
         val EN = MediaStrings(
@@ -62,7 +64,8 @@ class MediaStrings(
             remove = "Remove",
             captionHint = "Add a caption…",
             voiceFailed = "Couldn't play the voice message.",
-            close = "Close"
+            close = "Close",
+            albumSent = { a, b -> "Sent $a / $b" }
         )
 
         val CS = MediaStrings(
@@ -83,7 +86,8 @@ class MediaStrings(
             remove = "Odebrat",
             captionHint = "Přidat popisek…",
             voiceFailed = "Hlasovou zprávu se nepodařilo přehrát.",
-            close = "Zavřít"
+            close = "Zavřít",
+            albumSent = { a, b -> "Odesláno $a / $b" }
         )
 
         val UK = MediaStrings(
@@ -104,7 +108,8 @@ class MediaStrings(
             remove = "Прибрати",
             captionHint = "Додати підпис…",
             voiceFailed = "Не вдалося відтворити голосове повідомлення.",
-            close = "Закрити"
+            close = "Закрити",
+            albumSent = { a, b -> "Надіслано $a / $b" }
         )
 
         val DE = MediaStrings(
@@ -125,7 +130,8 @@ class MediaStrings(
             remove = "Entfernen",
             captionHint = "Beschriftung hinzufügen …",
             voiceFailed = "Die Sprachnachricht konnte nicht abgespielt werden.",
-            close = "Schließen"
+            close = "Schließen",
+            albumSent = { a, b -> "Gesendet $a / $b" }
         )
 
         val ZH = MediaStrings(
@@ -146,7 +152,8 @@ class MediaStrings(
             remove = "移除",
             captionHint = "新增說明文字…",
             voiceFailed = "無法播放語音訊息。",
-            close = "關閉"
+            close = "關閉",
+            albumSent = { a, b -> "已傳送 $a / $b" }
         )
     }
 }
