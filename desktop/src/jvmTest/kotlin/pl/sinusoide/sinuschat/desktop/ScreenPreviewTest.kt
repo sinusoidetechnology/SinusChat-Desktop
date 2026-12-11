@@ -270,7 +270,6 @@ class ScreenPreviewTest {
         firewall.check()
         val end = System.currentTimeMillis() + 5_000
         while (firewall.state.value !is pl.sinusoide.sinuschat.desktop.net.FirewallMonitor.Ui.Done && System.currentTimeMillis() < end) Thread.sleep(20)
-        link.setManualAddress(ManualAddress("192.168.1.23", 47321))
         val code = PairingCode.create(LinkIdentity.generate().publicBytes).encode()
         for (lang in listOf(AppLanguage.PL, AppLanguage.DE)) {
             render("pair-trouble-${lang.code}", listOf(1600), lang) {
@@ -285,7 +284,6 @@ class ScreenPreviewTest {
                 }
             }
         }
-        link.setManualAddress(null)
         SecureStore.delete("device.bin")
     }
 

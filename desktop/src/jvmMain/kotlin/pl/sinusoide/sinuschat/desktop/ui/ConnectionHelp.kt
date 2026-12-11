@@ -19,9 +19,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -35,16 +32,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import pl.sinusoide.sinuschat.desktop.ManualAddress
-import pl.sinusoide.sinuschat.desktop.ManualResult
+import pl.sinusoide.sinuschat.desktop.LinkState
 import pl.sinusoide.sinuschat.desktop.PhoneLink
 import pl.sinusoide.sinuschat.desktop.i18n.LocalConnStrings
 import pl.sinusoide.sinuschat.desktop.net.FirewallCheck
@@ -57,16 +50,9 @@ private val warn = Color(0xFFE67E22)
 fun ConnectionHelpDialog(link: PhoneLink, firewall: FirewallMonitor, onDismiss: () -> Unit) {
     val s = LocalConnStrings.current
     val fw by firewall.state.collectAsState()
-    val manual by link.manual.collectAsState()
-    val manualResult by link.manualResult.collectAsState()
-    var input by remember { mutableStateOf(manual?.toString().orEmpty()) }
-    var invalid by remember { mutableStateOf(false) }
-
-    fun submit() {
-        val parsed = ManualAddress.parse(input)
-        invalid = parsed == null
-        if (parsed != null) link.setManualAddress(parsed)
-    }
+    val state by link.state.collectAsState()
+    val paired = state !is LinkState.Pairing
+    var confirmRepair by remember { mutableStateOf(false) }
 
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))
@@ -94,55 +80,46 @@ fun ConnectionHelpDialog(link: PhoneLink, firewall: FirewallMonitor, onDismiss: 
                 FirewallMonitor.Ui.Idle -> Unit
             }
 
-            Spacer(Modifier.height(14.dp))
-            Text(s.manualTitle, color = SinusColors.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(SinusColors.surfaceHigh)
-                        .border(1.dp, if (invalid) SinusColors.error else SinusColors.border, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 14.dp, vertical = 11.dp)
+            if (paired) {
+                Spacer(Modifier.height(14.dp))
+                Text(s.howTitle, color = SinusColors.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(10.dp))
+                Step(1, s.howOpen)
+                Step(2, s.howTap) { PhoneHeaderHint() }
+                Step(3, s.howWait)
+
+                Spacer(Modifier.height(16.dp))
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(SinusColors.surfaceHigh)
+                        .border(1.dp, SinusColors.border, RoundedCornerShape(14.dp)).padding(14.dp)
                 ) {
-                    if (input.isEmpty()) Text(s.manualPlaceholder, color = SinusColors.textSecondary, fontSize = 15.sp)
-                    BasicTextField(
-                        value = input,
-                        onValueChange = { input = it.take(64); invalid = false },
-                        singleLine = true,
-                        textStyle = TextStyle(color = SinusColors.text, fontSize = 15.sp),
-                        cursorBrush = SolidColor(SinusColors.primary),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                        keyboardActions = KeyboardActions(onGo = { submit() }),
-                        modifier = Modifier.fillMaxWidth()
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        SinusIcon("ic_qr_code", SinusColors.primary, Modifier.size(20.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text(s.newPhoneTitle, color = SinusColors.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        if (confirmRepair) s.repairConfirm else s.newPhoneDesc,
+                        color = SinusColors.textSecondary, fontSize = 13.sp, lineHeight = 18.sp
                     )
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (confirmRepair) {
+                            SetupButton(s.repairYes, Modifier.width(190.dp)) {
+                                onDismiss()
+                                link.unpair()
+                            }
+                            Spacer(Modifier.width(14.dp))
+                            Text(
+                                s.cancel, color = SinusColors.primary, fontSize = 14.sp,
+                                modifier = Modifier.clickable { confirmRepair = false }.pointerHoverIcon(PointerIcon.Hand)
+                            )
+                        } else {
+                            SetupButton(s.repair, Modifier.width(170.dp)) { confirmRepair = true }
+                        }
+                    }
                 }
-                Spacer(Modifier.width(10.dp))
-                SetupButton(s.connect, Modifier.width(130.dp)) { submit() }
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(s.manualHint, color = SinusColors.textSecondary, fontSize = 13.sp)
-            val status = when {
-                invalid -> s.invalid to SinusColors.error
-                manual == null -> null
-                manualResult == ManualResult.TRYING -> s.trying(manual.toString()) to SinusColors.textSecondary
-                manualResult == ManualResult.TIMEOUT -> s.timeout to warn
-                manualResult == ManualResult.REFUSED -> s.refused to warn
-                manualResult == ManualResult.UNREACHABLE -> s.unreachable to warn
-                manualResult == ManualResult.REJECTED -> s.rejected to warn
-                else -> null
-            }
-            status?.let { (text, color) ->
-                Spacer(Modifier.height(8.dp))
-                Text(text, color = color, fontSize = 13.sp, lineHeight = 18.sp)
-            }
-            if (manual != null) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    s.forget, color = SinusColors.primary, fontSize = 13.sp,
-                    modifier = Modifier.clickable {
-                        input = ""
-                        link.setManualAddress(null)
-                    }.pointerHoverIcon(PointerIcon.Hand)
-                )
             }
 
             Spacer(Modifier.height(18.dp))
@@ -155,6 +132,48 @@ fun ConnectionHelpDialog(link: PhoneLink, firewall: FirewallMonitor, onDismiss: 
                     Text(line, color = SinusColors.textSecondary, fontSize = 14.sp, lineHeight = 19.sp)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun Step(number: Int, text: String, extra: (@Composable () -> Unit)? = null) {
+    Row(Modifier.padding(vertical = 5.dp)) {
+        Box(
+            Modifier.size(24.dp).clip(CircleShape).background(SinusColors.primary.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("$number", color = SinusColors.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f).padding(top = 2.dp)) {
+            Text(text, color = SinusColors.textSecondary, fontSize = 14.sp, lineHeight = 19.sp)
+            if (extra != null) {
+                Spacer(Modifier.height(8.dp))
+                extra()
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhoneHeaderHint() {
+    Row(
+        Modifier.widthIn(max = 280.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(SinusColors.surfaceHigh)
+            .border(1.dp, SinusColors.border, RoundedCornerShape(12.dp)).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("SinusChat", color = SinusColors.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        Box(
+            Modifier.size(32.dp).clip(CircleShape).background(SinusColors.primary.copy(alpha = 0.18f))
+                .border(1.5.dp, SinusColors.primary, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            SinusIcon("ic_pc", SinusColors.primary, Modifier.size(17.dp))
+        }
+        Spacer(Modifier.width(4.dp))
+        Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+            SinusIcon("ic_search", SinusColors.textSecondary, Modifier.size(18.dp))
         }
     }
 }
@@ -181,7 +200,7 @@ private fun FirewallSection(result: FirewallCheck.Result?, fixed: Boolean?, fire
     if (result == null) return
     if (result.blocked) {
         WarningBox(s.firewallTitle, s.firewallDesc) {
-            SetupButton(s.firewallFix, Modifier.width(150.dp)) { firewall.fix { link.setManualAddress(link.manual.value) } }
+            SetupButton(s.firewallFix, Modifier.width(150.dp)) { firewall.fix { link.retryNow() } }
             Spacer(Modifier.width(10.dp))
             Text(
                 s.firewallOpen, color = SinusColors.primary, fontSize = 14.sp,

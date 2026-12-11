@@ -175,21 +175,6 @@ class PhoneLink(
     private val _privacy = MutableStateFlow<LinkFrame.PrivacyState?>(null)
     val privacy: StateFlow<LinkFrame.PrivacyState?> = _privacy
 
-    fun setPrivacy(key: String, on: Boolean): Boolean {
-        val cur = _privacy.value ?: return false
-        if (!send(LinkFrame.PrivacySet(key, on))) return false
-        _privacy.value = when (key) {
-            LinkFrame.PRIV_READ -> cur.copy(readOff = on)
-            LinkFrame.PRIV_TYPING -> cur.copy(typingOff = on)
-            LinkFrame.PRIV_ACTIVITY -> cur.copy(activityOff = on)
-            LinkFrame.PRIV_HIDE_LAST -> cur.copy(hideLast = on)
-            LinkFrame.PRIV_NOTIF_REPLY -> cur.copy(notifReply = on)
-            LinkFrame.PRIV_DISCREET -> cur.copy(discreet = on)
-            else -> cur
-        }
-        return true
-    }
-
     @Volatile private var adoptTheme = false
 
     private fun onProfile(f: LinkFrame.Profile) {
@@ -227,6 +212,11 @@ class PhoneLink(
     }
 
     fun phonesNearby(): Int = discovery.candidates().size
+
+    fun retryNow() {
+        discovery.refresh()
+        wake.offer(Unit)
+    }
 
     @Volatile private var pairing: PairingCode? = null
     @Volatile private var connection: LinkConnection? = null

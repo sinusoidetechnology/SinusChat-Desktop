@@ -573,44 +573,6 @@ private fun PrivacyPage(link: PhoneLink, lock: LockManager, accountLabel: String
     Card {
         NavRow("ic_lock", SinusColors.primary, s.lockTitle, lockStatus(config.hasPin, config.biometric), onClick = openLock)
     }
-    val pv = pl.sinusoide.sinuschat.desktop.i18n.PrivacySyncStrings.of(LocalChatStrings.current)
-    val priv by link.privacy.collectAsState()
-    val linkState by link.state.collectAsState()
-    val p = priv
-    val canEdit = p != null && linkState is LinkState.Connected
-    val privOrange = Color(0xFFE67E22)
-    SectionTitle(pv.sectionVisible)
-    Card {
-        SwitchRow("ic_check_double", SinusColors.primary, pv.read, pv.readDesc, p?.readOff == true, enabled = canEdit) {
-            link.setPrivacy(pl.sinusoide.sinuschat.link.LinkFrame.PRIV_READ, it)
-        }
-        RowDivider()
-        SwitchRow("ic_edit", SinusColors.primary, pv.typing, pv.typingDesc, p?.typingOff == true, enabled = canEdit) {
-            link.setPrivacy(pl.sinusoide.sinuschat.link.LinkFrame.PRIV_TYPING, it)
-        }
-        RowDivider()
-        SwitchRow("ic_person", SinusColors.primary, pv.activity, pv.activityDesc, p?.activityOff == true, enabled = canEdit) {
-            link.setPrivacy(pl.sinusoide.sinuschat.link.LinkFrame.PRIV_ACTIVITY, it)
-        }
-    }
-    SectionTitle(pv.sectionScreen)
-    Card {
-        SwitchRow("ic_notifications", privOrange, pv.discreet, pv.discreetDesc, p?.discreet == true, enabled = canEdit) {
-            link.setPrivacy(pl.sinusoide.sinuschat.link.LinkFrame.PRIV_DISCREET, it)
-        }
-        RowDivider()
-        SwitchRow("ic_reply", privOrange, pv.reply, pv.replyDesc, p?.notifReply == true, enabled = canEdit) {
-            link.setPrivacy(pl.sinusoide.sinuschat.link.LinkFrame.PRIV_NOTIF_REPLY, it)
-        }
-        RowDivider()
-        SwitchRow("ic_chat_dashed", privOrange, pv.hideLast, pv.hideLastDesc, p?.hideLast == true, enabled = canEdit) {
-            link.setPrivacy(pl.sinusoide.sinuschat.link.LinkFrame.PRIV_HIDE_LAST, it)
-        }
-    }
-    if (!canEdit) Text(
-        pv.offline, color = SinusColors.textSecondary, fontSize = 12.5.sp, lineHeight = 17.sp,
-        modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 8.dp)
-    )
     SectionTitle(s.sectionAccount)
     Card {
         NavRow("ic_privacy_warning", violet, accountLabel, "", onClick = openAccount)

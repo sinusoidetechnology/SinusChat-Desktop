@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -62,7 +63,6 @@ fun SineRing(
         val t = time
 
         if (disc.alpha > 0f) drawCircle(disc, side / 2f, c)
-        drawCircle(color.copy(alpha = 0x38 / 255f), r, c, style = Stroke(stroke * 0.6f))
 
         val startAngle: Float
         val sweep: Float
@@ -78,6 +78,17 @@ fun SineRing(
         }
         val waves = 9f
         val phase = t * 7f
+        val track = Path()
+        for (i in 0..120) {
+            val rad = (i / 120f * 2f * PI).toFloat()
+            val rr = r + amp * sin(rad * waves - phase)
+            val x = c.x + rr * cos(rad)
+            val y = c.y + rr * sin(rad)
+            if (i == 0) track.moveTo(x, y) else track.lineTo(x, y)
+        }
+        track.close()
+        drawPath(track, color.copy(alpha = 0x38 / 255f), style = Stroke(stroke * 0.6f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+
         val steps = max(28, (sweep / 3f).toInt())
         val path = Path()
         for (i in 0..steps) {
