@@ -28,7 +28,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -179,9 +178,9 @@ fun TrayMenuContent(
     onDismiss: () -> Unit
 ) {
     val shape = RoundedCornerShape(SinusColors.radius(14.dp))
-    Box(Modifier.fillMaxSize().padding(8.dp)) {
+    Box(Modifier.fillMaxSize().paper().padding(8.dp)) {
         Column(
-            Modifier.fillMaxSize().shadow(10.dp, shape).clip(shape).background(SinusColors.card)
+            Modifier.fillMaxSize().lift(10.dp, shape).clip(shape).background(SinusColors.card)
                 .border(1.dp, SinusColors.border, shape).padding(vertical = 6.dp)
         ) {
             Row(

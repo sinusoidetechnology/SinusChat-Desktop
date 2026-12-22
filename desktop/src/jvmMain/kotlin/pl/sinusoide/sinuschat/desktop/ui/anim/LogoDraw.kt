@@ -115,9 +115,9 @@ fun LogoDraw(modifier: Modifier = Modifier) {
         val waveStroke = Stroke(13f, cap = StrokeCap.Round, join = StrokeJoin.Round)
         val glowRadius = discRadius * 1.25f
         val glow = Brush.radialGradient(
-            0f to LogoDraw.CYAN.copy(alpha = 0.22f),
-            0.74f to LogoDraw.CYAN.copy(alpha = 0.22f),
-            0.86f to LogoDraw.CYAN.copy(alpha = 0.07f),
+            0f to pl.sinusoide.sinuschat.desktop.ui.Paper.glow(LogoDraw.CYAN.copy(alpha = 0.22f)),
+            0.74f to pl.sinusoide.sinuschat.desktop.ui.Paper.glow(LogoDraw.CYAN.copy(alpha = 0.22f)),
+            0.86f to pl.sinusoide.sinuschat.desktop.ui.Paper.glow(LogoDraw.CYAN.copy(alpha = 0.07f)),
             1f to Color.Transparent,
             center = center,
             radius = glowRadius

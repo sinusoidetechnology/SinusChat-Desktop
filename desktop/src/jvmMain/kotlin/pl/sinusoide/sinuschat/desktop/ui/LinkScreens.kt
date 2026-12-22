@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import pl.sinusoide.sinuschat.desktop.ui.anim.SineLoader
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,7 +50,7 @@ fun SearchingScreen(state: LinkState.Searching, onRepair: () -> Unit) {
         verticalArrangement = Arrangement.Center
     ) {
         if (!state.rejected) {
-            CircularProgressIndicator(color = SinusColors.primary, strokeWidth = 3.dp, modifier = Modifier.size(40.dp))
+            SineLoader(SinusColors.primary, Modifier.size(40.dp))
             Spacer(Modifier.height(24.dp))
         }
         Text(

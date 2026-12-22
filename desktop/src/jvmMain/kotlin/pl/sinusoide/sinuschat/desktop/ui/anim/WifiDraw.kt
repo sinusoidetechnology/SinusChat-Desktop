@@ -32,8 +32,8 @@ fun WifiDraw(ink: Color, accent: Color, modifier: Modifier = Modifier) {
         val center = Offset(size.width / 2f, size.height / 2f)
         val radius = min(size.width, size.height) / 2f
         val glow = Brush.radialGradient(
-            0f to accent.copy(alpha = 0.12f),
-            0.55f to accent.copy(alpha = 0.035f),
+            0f to pl.sinusoide.sinuschat.desktop.ui.Paper.glow(accent.copy(alpha = 0.12f)),
+            0.55f to pl.sinusoide.sinuschat.desktop.ui.Paper.glow(accent.copy(alpha = 0.035f)),
             1f to Color.Transparent,
             center = center,
             radius = radius

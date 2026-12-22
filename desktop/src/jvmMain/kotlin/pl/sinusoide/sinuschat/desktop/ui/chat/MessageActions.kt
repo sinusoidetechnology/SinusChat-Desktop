@@ -52,7 +52,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
@@ -91,6 +90,9 @@ import pl.sinusoide.sinuschat.desktop.ui.icons.SinusIcon
 import pl.sinusoide.sinuschat.link.ChatMessage
 import pl.sinusoide.sinuschat.link.ChatSummary
 import kotlin.math.roundToInt
+import pl.sinusoide.sinuschat.desktop.ui.edge
+import pl.sinusoide.sinuschat.desktop.ui.lift
+import pl.sinusoide.sinuschat.desktop.ui.Paper
 
 internal val QUICK_REACTIONS = listOf("👍", "❤️", "😂", "😮", "😢", "🙏", "👏", "🔥", "🥳", "😍", "💯", "😎", "🤔", "😭", "🙌")
 
@@ -111,7 +113,7 @@ private val reactionFill: Color
         SinusColors.palette.dark -> Color(0xFF242F3D)
         else -> SinusColors.card
     }
-private val reactionStroke: Color get() = if (SinusColors.palette.dark) Color(0x33FFFFFF) else Color(0x22000000)
+private val reactionStroke: Color get() = if (Paper.on) Paper.LINE else if (SinusColors.palette.dark) Color(0x33FFFFFF) else Color(0x22000000)
 
 internal class MessageCapture(val layer: GraphicsLayer) {
     var coords: LayoutCoordinates? = null
@@ -271,7 +273,7 @@ internal fun ReactionBar(
                 scaleY = sc
                 transformOrigin = TransformOrigin(if (mine) 0.85f else 0.15f, if (fromBelow) 1f else 0f)
             }
-            .shadow(if (SinusColors.palette.backdrop) 0.dp else 10.dp, shape)
+            .lift(if (SinusColors.palette.backdrop) 0.dp else 10.dp, shape)
             .clip(shape)
             .background(reactionFill)
             .border(1.dp, reactionStroke, shape)
@@ -333,7 +335,7 @@ private fun PlusKey(index: Int, onClick: () -> Unit) {
 internal class MenuItem(val icon: String, val label: String, val danger: Boolean = false, val onClick: () -> Unit)
 
 @Composable
-internal fun MoreMenu(items: List<MenuItem>, onDismiss: () -> Unit) {
+internal fun MoreMenu(items: List<MenuItem>, fromBottom: Boolean = false, onDismiss: () -> Unit) {
     val flow = SinusColors.palette.backdrop
     val k = remember { Animatable(0f) }
     LaunchedEffect(Unit) { k.animateTo(1f, tween(if (flow) 420 else 260, easing = overshoot(if (flow) 1.25f else 1.1f))) }
@@ -343,17 +345,18 @@ internal fun MoreMenu(items: List<MenuItem>, onDismiss: () -> Unit) {
     ) {
         Column(
             Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 6.dp, end = 12.dp)
+                .align(if (fromBottom) Alignment.BottomStart else Alignment.TopEnd)
+                .padding(top = 6.dp, bottom = 6.dp, start = 12.dp, end = 12.dp)
                 .widthIn(min = 212.dp)
                 .width(IntrinsicSize.Max)
                 .graphicsLayer {
                     alpha = k.value.coerceIn(0f, 1f)
                     scaleX = (if (flow) 0.3f else 0.7f) + (1f - (if (flow) 0.3f else 0.7f)) * k.value
                     scaleY = (if (flow) 0.15f else 0.7f) + (1f - (if (flow) 0.15f else 0.7f)) * k.value
-                    transformOrigin = TransformOrigin(1f - 28.dp.toPx() / size.width.coerceAtLeast(1f), 0f)
+                    val edge = 28.dp.toPx() / size.width.coerceAtLeast(1f)
+                    transformOrigin = if (fromBottom) TransformOrigin(edge, 1f) else TransformOrigin(1f - edge, 0f)
                 }
-                .shadow(if (flow) 0.dp else 14.dp, shape)
+                .lift(if (flow) 0.dp else 14.dp, shape)
                 .clip(shape)
                 .background(sheetFill)
                 .border(1.dp, sheetStroke, shape)
@@ -418,10 +421,10 @@ internal fun DeleteSheet(
         modifier
             .widthIn(max = 460.dp)
             .fillMaxWidth()
-            .shadow(if (SinusColors.palette.backdrop) 0.dp else 16.dp, shape)
+            .lift(if (SinusColors.palette.backdrop) 0.dp else 16.dp, shape)
             .clip(shape)
             .background(sheetFill)
-            .border(1.dp, if (SinusColors.palette.backdrop) sheetStroke else Color.Transparent, shape)
+            .border(1.dp, if (SinusColors.palette.backdrop || Paper.on) sheetStroke else Color.Transparent, shape)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -454,6 +457,7 @@ internal fun DeleteSheet(
                 Modifier.fillMaxWidth().padding(bottom = 22.dp)
                     .clip(RoundedCornerShape(SinusColors.radius(16.dp)))
                     .background(if (SinusColors.palette.backdrop) Color(0x17FFFFFF) else SinusColors.surfaceVariant)
+                    .edge(RoundedCornerShape(SinusColors.radius(16.dp)))
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
                 Text(senderOf(first), color = SinusColors.primary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -499,7 +503,7 @@ internal fun UndoBar(undo: PendingUndo, onUndo: () -> Unit, modifier: Modifier =
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
             .padding(bottom = 12.dp)
-            .shadow(8.dp, shape)
+            .lift(8.dp, shape)
             .clip(shape)
             .background(if (SinusColors.palette.backdrop) sheetFill else SinusColors.surfaceVariant)
             .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -550,7 +554,7 @@ internal fun ForwardDialog(store: ChatStore, onDismiss: () -> Unit, onPick: (Cha
                 .fillMaxWidth()
                 .heightIn(max = 560.dp)
                 .dialogIn()
-                .shadow(if (SinusColors.palette.backdrop) 0.dp else 16.dp, shape)
+                .lift(if (SinusColors.palette.backdrop) 0.dp else 16.dp, shape)
                 .clip(shape)
                 .background(sheetFill)
                 .border(1.dp, sheetStroke, shape)

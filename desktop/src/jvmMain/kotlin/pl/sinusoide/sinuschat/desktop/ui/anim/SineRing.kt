@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -24,6 +25,9 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
+
+@Composable
+fun SineLoader(color: Color, modifier: Modifier = Modifier) = SineRing(null, modifier, color = color, disc = Color.Transparent)
 
 @Composable
 fun SineRing(
@@ -44,7 +48,9 @@ fun SineRing(
                 if (p != null) {
                     val dt = if (last == 0L) 0f else ((now - last) / 1e9f).coerceIn(0f, 0.25f)
                     val k = 1f - (1f - 0.12f).pow(dt * 60f)
-                    shown += (p.coerceIn(0f, 1f) - shown) * k
+                    val goal = p.coerceIn(0f, 1f)
+                    shown += (goal - shown) * k
+                    if (kotlin.math.abs(goal - shown) < 0.002f) shown = goal
                 }
                 last = now
                 value = (now - start) / 1e9f
@@ -57,9 +63,10 @@ fun SineRing(
         if (w <= 0f || h <= 0f) return@Canvas
         val c = Offset(w / 2f, h / 2f)
         val side = min(w, h)
-        val stroke = max(2.dp.toPx(), side * 0.055f)
-        val amp0 = side * 0.05f
-        val r = side / 2f - stroke - amp0 - 1f
+        val small = side < 24.dp.toPx()
+        val stroke = if (small) max(1.4.dp.toPx(), side * 0.085f) else max(2.dp.toPx(), side * 0.055f)
+        val amp0 = side * if (small) 0.065f else 0.05f
+        val r = side / 2f - amp0 - if (disc.alpha > 0f) stroke + 1f else stroke / 2f
         val t = time
 
         if (disc.alpha > 0f) drawCircle(disc, side / 2f, c)
@@ -69,35 +76,33 @@ fun SineRing(
         val amp: Float
         if (target == null) {
             startAngle = (t * 280f) % 360f - 90f
-            sweep = 80f
+            sweep = if (small) 110f else 80f
             amp = amp0
         } else {
             startAngle = -90f
             sweep = max(14f, 360f * shown)
-            amp = amp0 * (1f - 0.6f * shown)
+            amp = amp0
         }
-        val waves = 9f
+        val close = ((sweep - 300f) / 60f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
+        val waves = if (small) 6f else 9f
         val phase = t * 7f
-        val track = Path()
-        for (i in 0..120) {
-            val rad = (i / 120f * 2f * PI).toFloat()
-            val rr = r + amp * sin(rad * waves - phase)
-            val x = c.x + rr * cos(rad)
-            val y = c.y + rr * sin(rad)
-            if (i == 0) track.moveTo(x, y) else track.lineTo(x, y)
+        if (sweep < 359f) {
+            drawArc(color.copy(alpha = 0x38 / 255f), startAngle + sweep, 360f - sweep, false,
+                Offset(c.x - r, c.y - r), Size(r * 2f, r * 2f), style = Stroke(stroke, cap = StrokeCap.Butt))
         }
-        track.close()
-        drawPath(track, color.copy(alpha = 0x38 / 255f), style = Stroke(stroke * 0.6f, cap = StrokeCap.Round, join = StrokeJoin.Round))
 
         val steps = max(28, (sweep / 3f).toInt())
         val path = Path()
         for (i in 0..steps) {
-            val rad = Math.toRadians((startAngle + sweep * i / steps).toDouble()).toFloat()
-            val rr = r + amp * sin(rad * waves - phase)
+            val u = i.toFloat() / steps
+            val rad = Math.toRadians((startAngle + sweep * u).toDouble()).toFloat()
+            val env = sineEnvelope(u)
+            val rr = r + amp * (env + (1f - env) * close) * sin(rad * waves - phase)
             val x = c.x + rr * cos(rad)
             val y = c.y + rr * sin(rad)
             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
+        if (sweep >= 359.9f) path.close()
         drawPath(path, color, style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
 
         if (showCancel) {
@@ -107,4 +112,9 @@ fun SineRing(
             drawLine(color, Offset(c.x - k, c.y + k), Offset(c.x + k, c.y - k), crossStroke, StrokeCap.Round)
         }
     }
+}
+
+internal fun sineEnvelope(u: Float): Float {
+    val k = (min(u, 1f - u) / 0.2f).coerceIn(0f, 1f)
+    return k * k * (3f - 2f * k)
 }

@@ -183,7 +183,7 @@ class VideoPlayback(
         var grabber: FFmpegFrameGrabber? = null
         var opened = false
         try {
-            avutil.av_log_set_level(avutil.AV_LOG_QUIET)
+            VideoLibrary.await()
             val g = when (val src = source) {
                 is Source.Path -> FFmpegFrameGrabber(src.file)
                 is Source.Memory -> FFmpegFrameGrabber(ByteArrayInputStream(src.data), src.data.size)

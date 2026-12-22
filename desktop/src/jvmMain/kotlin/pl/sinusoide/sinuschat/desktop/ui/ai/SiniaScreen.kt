@@ -36,7 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
+import pl.sinusoide.sinuschat.desktop.ui.anim.SineLoader
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,7 +50,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -103,6 +102,8 @@ import java.io.File
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
+import pl.sinusoide.sinuschat.desktop.ui.lift
+import pl.sinusoide.sinuschat.desktop.ui.edge
 
 private enum class Page { CHAT, MODELS, HISTORY }
 
@@ -202,8 +203,8 @@ fun SiniaPane(ai: AiStore, locale: Locale, onClose: () -> Unit) {
             ) {
                 last?.let { t ->
                     Row(
-                        Modifier.widthIn(max = 520.dp).shadow(6.dp, RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp))
-                            .background(SinusColors.surfaceHigh).padding(horizontal = 16.dp, vertical = 10.dp),
+                        Modifier.widthIn(max = 520.dp).lift(6.dp, RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp))
+                            .background(SinusColors.surfaceHigh).edge(RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(t.text, color = SinusColors.textPrimary, fontSize = 13.5.sp, modifier = Modifier.weight(1f, fill = false))
@@ -343,7 +344,7 @@ private fun ChatPage(
                         }
                         if (load is AiLoad.Loading && messages.isEmpty()) {
                             Row(Modifier.padding(start = 6.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                CircularProgressIndicator(color = SinusColors.primary, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
+                                SineLoader(SinusColors.primary, Modifier.size(14.dp))
                                 Spacer(Modifier.width(10.dp))
                                 Text(s.loadingWait, color = SinusColors.textSecondary, fontSize = 12.5.sp)
                             }
@@ -366,7 +367,7 @@ private fun UserBubble(m: AiMessage, maxWidth: androidx.compose.ui.unit.Dp, onCo
         SelectionContainer {
             Text(
                 m.text, color = SinusColors.onBubbleMine, fontSize = 15.sp, lineHeight = 21.sp,
-                modifier = Modifier.widthIn(max = maxWidth).shadow(1.dp, shape).clip(shape).background(SinusColors.bubbleMine)
+                modifier = Modifier.widthIn(max = maxWidth).lift(1.dp, shape).clip(shape).background(SinusColors.bubbleMine)
                     .padding(horizontal = 14.dp, vertical = 9.dp)
             )
         }
@@ -400,7 +401,7 @@ private fun AssistantBubble(
     val shownText = if (live && building) AiArtifacts.visiblePart(m.text) else m.text
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(
-            Modifier.widthIn(max = maxWidth).shadow(1.dp, shape).clip(shape).background(SinusColors.bubbleOther)
+            Modifier.widthIn(max = maxWidth).lift(1.dp, shape).clip(shape).background(SinusColors.bubbleOther)
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
             if (m.model.isNotEmpty()) {
@@ -436,7 +437,7 @@ private fun AssistantBubble(
             }
             if (building) {
                 Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(color = SinusColors.primary, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
+                    SineLoader(SinusColors.primary, Modifier.size(14.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(s.buildingFile, color = SinusColors.textSecondary, fontSize = 13.sp)
                 }
@@ -460,7 +461,7 @@ private fun AssistantBubble(
 @Composable
 private fun TypingDots() {
     Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        CircularProgressIndicator(color = SinusColors.textSecondary, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
+        SineLoader(SinusColors.textSecondary, Modifier.size(14.dp))
     }
 }
 
@@ -540,7 +541,7 @@ private fun Composer(ai: AiStore, s: SiniaStrings, model: AiModel, generating: B
             }
             Spacer(Modifier.width(6.dp))
             Box(
-                Modifier.size(44.dp).shadow(2.dp, CircleShape).clip(CircleShape)
+                Modifier.size(44.dp).lift(2.dp, CircleShape).clip(CircleShape)
                     .background(if (generating) SinusColors.danger else SinusColors.primary)
                     .clickable { if (generating) ai.stop() else submit() }
                     .pointerHoverIcon(PointerIcon.Hand),
@@ -580,7 +581,7 @@ private fun ModelsPage(
     ) {
         Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
             Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(SinusColors.radius(20.dp))).background(SinusColors.card).padding(20.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(SinusColors.radius(20.dp))).background(SinusColors.card).edge(RoundedCornerShape(SinusColors.radius(20.dp))).padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Box(Modifier.size(60.dp).clip(CircleShape).background(SinusColors.primary.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
@@ -612,7 +613,7 @@ private fun ModelsPage(
                 Spacer(Modifier.height(10.dp))
             }
             SectionTitle(s.settings)
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(SinusColors.radius(16.dp))).background(SinusColors.card)) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(SinusColors.radius(16.dp))).background(SinusColors.card).edge(RoundedCornerShape(SinusColors.radius(16.dp)))) {
                 SwitchRow("ic_harddrive", SinusColors.primary, s.gpu, s.gpuDesc, useGpu) { ai.setGpu(it) }
                 SwitchRow("ic_visibility_off", SinusColors.textSecondary, s.incognito, if (incognito) s.incognitoOn else s.incognitoOff, incognito) { ai.setIncognito(it) }
                 if (load !is AiLoad.Idle) {
@@ -766,7 +767,7 @@ private fun ModelCard(
                 }
             }
             is AiFileState.Verifying -> Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(color = SinusColors.primary, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
+                SineLoader(SinusColors.primary, Modifier.size(14.dp))
                 Spacer(Modifier.width(10.dp))
                 Text(s.verifying, color = SinusColors.textSecondary, fontSize = 13.sp)
             }

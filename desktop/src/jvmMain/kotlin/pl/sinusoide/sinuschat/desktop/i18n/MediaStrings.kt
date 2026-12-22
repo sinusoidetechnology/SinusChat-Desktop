@@ -21,7 +21,9 @@ class MediaStrings(
     val captionHint: String,
     val voiceFailed: String,
     val close: String,
-    val albumSent: (Int, Int) -> String
+    val albumSent: (Int, Int) -> String,
+    val albumDownloadAll: (Int) -> String,
+    val albumDownloaded: (Int, Int) -> String
 ) {
     companion object {
         val PL = MediaStrings(
@@ -43,7 +45,9 @@ class MediaStrings(
             captionHint = "Dodaj podpis…",
             voiceFailed = "Nie udało się odtworzyć wiadomości głosowej.",
             close = "Zamknij",
-            albumSent = { a, b -> "Wysłano $a / $b" }
+            albumSent = { a, b -> "Wysłano $a / $b" },
+            albumDownloadAll = { "Pobierz wszystkie ($it)" },
+            albumDownloaded = { a, b -> "Pobrano $a / $b" }
         )
 
         val EN = MediaStrings(
@@ -65,7 +69,9 @@ class MediaStrings(
             captionHint = "Add a caption…",
             voiceFailed = "Couldn't play the voice message.",
             close = "Close",
-            albumSent = { a, b -> "Sent $a / $b" }
+            albumSent = { a, b -> "Sent $a / $b" },
+            albumDownloadAll = { "Download all ($it)" },
+            albumDownloaded = { a, b -> "Downloaded $a / $b" }
         )
 
         val CS = MediaStrings(
@@ -87,7 +93,9 @@ class MediaStrings(
             captionHint = "Přidat popisek…",
             voiceFailed = "Hlasovou zprávu se nepodařilo přehrát.",
             close = "Zavřít",
-            albumSent = { a, b -> "Odesláno $a / $b" }
+            albumSent = { a, b -> "Odesláno $a / $b" },
+            albumDownloadAll = { "Stáhnout vše ($it)" },
+            albumDownloaded = { a, b -> "Staženo $a / $b" }
         )
 
         val UK = MediaStrings(
@@ -109,7 +117,9 @@ class MediaStrings(
             captionHint = "Додати підпис…",
             voiceFailed = "Не вдалося відтворити голосове повідомлення.",
             close = "Закрити",
-            albumSent = { a, b -> "Надіслано $a / $b" }
+            albumSent = { a, b -> "Надіслано $a / $b" },
+            albumDownloadAll = { "Завантажити все ($it)" },
+            albumDownloaded = { a, b -> "Завантажено $a / $b" }
         )
 
         val DE = MediaStrings(
@@ -131,7 +141,9 @@ class MediaStrings(
             captionHint = "Beschriftung hinzufügen …",
             voiceFailed = "Die Sprachnachricht konnte nicht abgespielt werden.",
             close = "Schließen",
-            albumSent = { a, b -> "Gesendet $a / $b" }
+            albumSent = { a, b -> "Gesendet $a / $b" },
+            albumDownloadAll = { "Alle laden ($it)" },
+            albumDownloaded = { a, b -> "Geladen $a / $b" }
         )
 
         val ZH = MediaStrings(
@@ -153,7 +165,9 @@ class MediaStrings(
             captionHint = "新增說明文字…",
             voiceFailed = "無法播放語音訊息。",
             close = "關閉",
-            albumSent = { a, b -> "已傳送 $a / $b" }
+            albumSent = { a, b -> "已傳送 $a / $b" },
+            albumDownloadAll = { "全部下載（$it）" },
+            albumDownloaded = { a, b -> "已下載 $a / $b" }
         )
     }
 }

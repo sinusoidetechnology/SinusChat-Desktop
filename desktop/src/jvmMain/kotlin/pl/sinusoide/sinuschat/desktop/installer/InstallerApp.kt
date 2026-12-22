@@ -134,7 +134,6 @@ private class Model(val mode: InstallerMode, language: AppLanguage?) {
     var desktop by mutableStateOf(existing == null || InstallerCore.hasDesktopShortcut())
     var start by mutableStateOf(true)
     var removeData by mutableStateOf(false)
-    var binDone by mutableStateOf(false)
     var progress by mutableFloatStateOf(0f)
     var phase by mutableStateOf(0)
     val needed: Long by lazy { source?.let { InstallerCore.sizeOf(it) } ?: 0L }
@@ -260,7 +259,7 @@ private fun SidePanel(model: Model, art: Art) {
                 Art.LANGUAGE -> IconDraw(remember { IconDrawing.language() }, Color.White, cyan, m)
                 Art.INSTALL -> InstallDraw(Color.White, looping = model.step != Step.OPTIONS, modifier = m)
                 Art.QUESTION -> QuestionDraw(Color.White, cyan, m)
-                Art.BIN -> BinDraw(Color.White, model.binDone, m)
+                Art.BIN -> BinDraw(Color.White, m)
                 Art.NONE -> Spacer(m)
             }
         }
@@ -459,9 +458,7 @@ private fun Body(model: Model, s: InstallerStrings, finish: () -> Unit) {
                                 InstallerCore.removeShortcuts()
                                 InstallerCore.unregister()
                             }
-                            delay(400)
-                            model.binDone = true
-                            delay(1900)
+                            delay(1600)
                             model.step = Step.REMOVED
                         }
                     }
@@ -833,13 +830,12 @@ private fun Btn(label: String, primary: Boolean, enabled: Boolean = true, compac
 }
 
 @Composable
-internal fun InstallerPreview(step: String, language: AppLanguage, binDone: Boolean = false) {
+internal fun InstallerPreview(step: String, language: AppLanguage) {
     val model = remember {
         Model(InstallerMode.INSTALL, language).also {
             it.step = Step.valueOf(step)
             it.progress = 0.42f
             it.agreed = true
-            it.binDone = binDone
         }
     }
     val s = InstallerStrings.of(language)

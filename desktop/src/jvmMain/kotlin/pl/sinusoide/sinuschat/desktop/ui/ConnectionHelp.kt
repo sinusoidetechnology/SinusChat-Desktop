@@ -20,7 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
+import pl.sinusoide.sinuschat.desktop.ui.anim.SineLoader
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -44,7 +44,7 @@ import pl.sinusoide.sinuschat.desktop.net.FirewallCheck
 import pl.sinusoide.sinuschat.desktop.net.FirewallMonitor
 import pl.sinusoide.sinuschat.desktop.ui.icons.SinusIcon
 
-private val warn = Color(0xFFE67E22)
+private val warn: Color get() = SinusColors.ink(Color(0xFFE67E22))
 
 @Composable
 fun ConnectionHelpDialog(link: PhoneLink, firewall: FirewallMonitor, onDismiss: () -> Unit) {
@@ -61,7 +61,7 @@ fun ConnectionHelpDialog(link: PhoneLink, firewall: FirewallMonitor, onDismiss: 
     ) {
         Column(
             Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(24.dp)
-                .clip(RoundedCornerShape(20.dp)).background(SinusColors.card)
+                .clip(RoundedCornerShape(20.dp)).background(SinusColors.card).edge(RoundedCornerShape(20.dp))
                 .clickable(remember { MutableInteractionSource() }, null) {}
                 .verticalScroll(rememberScrollState())
                 .padding(24.dp)
@@ -181,7 +181,7 @@ private fun PhoneHeaderHint() {
 @Composable
 private fun ProgressLine(text: String) {
     Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        CircularProgressIndicator(color = SinusColors.primary, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+        SineLoader(SinusColors.primary, Modifier.size(16.dp))
         Spacer(Modifier.width(10.dp))
         Text(text, color = SinusColors.textSecondary, fontSize = 14.sp)
     }

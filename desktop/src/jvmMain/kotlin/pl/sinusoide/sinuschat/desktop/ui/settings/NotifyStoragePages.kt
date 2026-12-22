@@ -64,15 +64,17 @@ import pl.sinusoide.sinuschat.desktop.ui.chat.avatarKey
 import pl.sinusoide.sinuschat.desktop.ui.chat.rememberAvatar
 import pl.sinusoide.sinuschat.desktop.ui.icons.SinusIcon
 import java.time.LocalTime
+import pl.sinusoide.sinuschat.desktop.ui.edge
+import pl.sinusoide.sinuschat.desktop.ui.paper
 
-internal val notifyAmber = Color(0xFFE5A50A)
-internal val storageGreen = Color(0xFF3FB97A)
-private val purple = Color(0xFF9B6BE0)
-private val pinkTone = Color(0xFFE0578B)
-private val tealTone = Color(0xFF26A5B8)
-private val orange = Color(0xFFE67E22)
-private val green = Color(0xFF3FB97A)
-private val red = Color(0xFFE5484D)
+internal val notifyAmber: Color get() = SinusColors.ink(Color(0xFFE5A50A))
+internal val storageGreen: Color get() = SinusColors.ink(Color(0xFF3FB97A))
+private val purple: Color get() = SinusColors.ink(Color(0xFF9B6BE0))
+private val pinkTone: Color get() = SinusColors.ink(Color(0xFFE0578B))
+private val tealTone: Color get() = SinusColors.ink(Color(0xFF26A5B8))
+private val orange: Color get() = SinusColors.ink(Color(0xFFE67E22))
+private val green: Color get() = SinusColors.ink(Color(0xFF3FB97A))
+private val red: Color get() = SinusColors.ink(Color(0xFFE5484D))
 
 internal fun minutesNow(): Int = LocalTime.now().let { it.hour * 60 + it.minute }
 
@@ -237,8 +239,9 @@ internal fun ValueRow(
 @Composable
 private fun SheetCard(content: @Composable () -> Unit) {
     Column(
-        Modifier.widthIn(max = 420.dp).fillMaxWidth().clip(RoundedCornerShape(SinusColors.radius(24.dp)))
+        Modifier.widthIn(max = 420.dp).fillMaxWidth().paper().clip(RoundedCornerShape(SinusColors.radius(24.dp)))
             .background(if (SinusColors.palette.backdrop) Color(0xFF16202C) else SinusColors.surface)
+            .edge(RoundedCornerShape(SinusColors.radius(24.dp)))
             .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 20.dp)
     ) {
         Box(
@@ -341,7 +344,7 @@ private fun Stepper(value: String, onUp: () -> Unit, onDown: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         StepButton("ic_chevron_down", 180f, onUp)
         Box(
-            Modifier.padding(vertical = 6.dp).clip(RoundedCornerShape(SinusColors.radius(16.dp))).background(SinusColors.card)
+            Modifier.padding(vertical = 6.dp).clip(RoundedCornerShape(SinusColors.radius(16.dp))).background(SinusColors.card).edge(RoundedCornerShape(SinusColors.radius(16.dp)))
                 .padding(horizontal = 18.dp, vertical = 8.dp)
         ) {
             Text(value, color = SinusColors.textPrimary, fontSize = 40.sp, fontWeight = FontWeight.Bold)
@@ -457,7 +460,7 @@ internal fun StoragePage(store: ChatStore?, onOpen: (StorageFilter) -> Unit = {}
         Text(
             it, color = SinusColors.text, fontSize = 14.sp, textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(top = 16.dp).clip(RoundedCornerShape(SinusColors.radius(14.dp)))
-                .background(SinusColors.card).padding(horizontal = 18.dp, vertical = 12.dp)
+                .background(SinusColors.card).edge(RoundedCornerShape(SinusColors.radius(14.dp))).padding(horizontal = 18.dp, vertical = 12.dp)
         )
     }
 
@@ -489,7 +492,7 @@ internal fun StoragePage(store: ChatStore?, onOpen: (StorageFilter) -> Unit = {}
 @Composable
 private fun StorageHero(s: StorageUsage.Snapshot, ss: StorageStrings, accent: Color, track: Color, other: Color) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(SinusColors.radius(20.dp))).background(SinusColors.card)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(SinusColors.radius(20.dp))).background(SinusColors.card).edge(RoundedCornerShape(SinusColors.radius(20.dp)))
             .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 18.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -611,7 +614,7 @@ private fun ActionRow(icon: String, color: Color, title: String, subtitle: Strin
 @Composable
 private fun EmptyStorageCard(ss: StorageStrings, track: Color) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(SinusColors.radius(18.dp))).background(SinusColors.card)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(SinusColors.radius(18.dp))).background(SinusColors.card).edge(RoundedCornerShape(SinusColors.radius(18.dp)))
             .padding(start = 20.dp, end = 20.dp, top = 26.dp, bottom = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {

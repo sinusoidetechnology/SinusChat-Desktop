@@ -47,6 +47,7 @@ object ChatFormat {
 
     fun listPreview(kind: String, text: String, s: ChatStrings): String = when (kind) {
         ChatMessage.KIND_TEXT, ChatMessage.KIND_SYSTEM -> text
+        ChatMessage.KIND_VANISHED -> pl.sinusoide.sinuschat.desktop.i18n.ContactStrings.of(s).disappearing
         else -> kindLabel(kind, null, s) ?: text
     }.replace('\n', ' ')
 
@@ -56,12 +57,14 @@ object ChatFormat {
         ChatMessage.KIND_VOICE -> s.voice
         ChatMessage.KIND_LOCATION -> s.location
         ChatMessage.KIND_FILE -> fileName?.takeIf { it.isNotBlank() } ?: s.attachment
+        ChatMessage.KIND_ACCOUNT -> pl.sinusoide.sinuschat.desktop.i18n.AccountStrings.of(s).title
         else -> null
     }
 
     fun preview(kind: String, text: String, fileName: String?, s: ChatStrings): String {
         val label = kindLabel(kind, fileName, s)
         return when {
+            kind == ChatMessage.KIND_ACCOUNT && label != null -> label
             label != null && text.isNotBlank() -> "$label · $text"
             label != null -> label
             else -> text
@@ -74,6 +77,7 @@ object ChatFormat {
         ChatMessage.KIND_VOICE -> "ic_mic"
         ChatMessage.KIND_LOCATION -> "ic_location"
         ChatMessage.KIND_FILE -> "ic_attach"
+        ChatMessage.KIND_ACCOUNT -> "ic_key"
         else -> null
     }
 

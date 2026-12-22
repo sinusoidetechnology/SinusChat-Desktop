@@ -157,7 +157,10 @@ class VideoPlaybackTest {
         waitFor { p.state.value.ready && p.picture.value != null }
         Thread.sleep(400)
         val reads = mutableListOf<Long>()
+        val began = System.nanoTime()
+        var elapsed = 0L
         repeat(90) {
+            elapsed = (System.nanoTime() - began) / 1_000_000L
             reads += p.positionNow()
             Thread.sleep(16)
         }
@@ -165,7 +168,8 @@ class VideoPlaybackTest {
         assertTrue(steps.all { it >= 0 }, "went backwards: $steps")
         assertTrue(steps.count { it == 0L } < 10, "stood still too often: $steps")
         assertTrue(steps.all { it <= 60 }, "jumped: ${steps.filter { it > 60 }}")
-        assertTrue(reads.last() - reads.first() in 1100..1900, "covered ${reads.last() - reads.first()} ms")
+        val covered = reads.last() - reads.first()
+        assertTrue(kotlin.math.abs(covered - elapsed) < 150, "covered $covered ms in $elapsed ms")
         p.pause()
         val paused = p.positionNow()
         Thread.sleep(200)
@@ -191,8 +195,8 @@ class VideoPlaybackTest {
         val bad = File(dir, "broken.mp4").apply { writeBytes(ByteArray(5000) { (it * 7 + 3).toByte() }) }
         val p = VideoPlayback(bad) { _, _ -> null }.also { players += it }
         p.start()
-        waitFor(5000) { p.state.value.error != null }
-        assertNotNull(p.state.value.error)
+        waitFor(30_000) { p.state.value.error != null }
+        assertNotNull(p.state.value.error, "no error: ${p.state.value}")
         assertFalse(p.state.value.ready)
         assertEquals(VideoPlayback.Failure.NOT_VIDEO, p.state.value.failure)
         assertTrue("5000 B" in p.state.value.error.orEmpty(), p.state.value.error)
@@ -215,12 +219,25 @@ class VideoPlaybackTest {
         val p = VideoPlayback(VideoPlayback.Source.Memory(data), sinkFactory = { _, _ -> null }).also { players += it }
         p.start(play = true)
         waitFor { p.state.value.ready && p.picture.value != null }
+        assertTrue(p.state.value.ready && p.picture.value != null, "not ready: ${p.state.value}")
         assertEquals(6000L, p.state.value.durationMs)
         Thread.sleep(800)
         assertTrue(p.state.value.positionMs in 500..1300, "memory position: ${p.state.value.positionMs}")
         p.seek(4500)
         Thread.sleep(400)
         assertTrue((p.picture.value?.timeUs ?: 0L) in 4_400_000..5_100_000, "memory seek frame: ${p.picture.value?.timeUs}")
+        assertNull(p.state.value.error)
+    }
+
+    @Test
+    fun closingWhileTheLibraryLoadsKeepsVideoWorking() {
+        val quick = File(dir, "quick.mp4").apply { writeBytes(ByteArray(64)) }
+        System.getenv("SINUSCHAT_VIDEO_CACHE")?.let { System.setProperty("org.bytedeco.javacpp.cachedir", it) }
+        val first = VideoPlayback(quick) { _, _ -> null }.apply { start(play = false) }
+        first.close()
+        val p = VideoPlayback(sample()) { _, _ -> null }.also { players += it }
+        p.start(play = false)
+        waitFor(30_000) { p.picture.value != null || p.state.value.error != null }
         assertNull(p.state.value.error)
     }
 

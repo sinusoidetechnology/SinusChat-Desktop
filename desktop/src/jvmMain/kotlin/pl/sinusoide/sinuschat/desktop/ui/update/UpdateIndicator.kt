@@ -37,7 +37,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -59,6 +58,8 @@ import pl.sinusoide.sinuschat.desktop.update.DesktopUpdater
 import pl.sinusoide.sinuschat.desktop.update.LocalUpdater
 import pl.sinusoide.sinuschat.desktop.update.UpdateState
 import java.util.Locale
+import pl.sinusoide.sinuschat.desktop.ui.lift
+import pl.sinusoide.sinuschat.desktop.ui.paper
 
 private val pop = CubicBezierEasing(0.34f, 1.56f, 0.64f, 1f)
 
@@ -129,8 +130,8 @@ fun UpdateIndicator() {
                     properties = PopupProperties(focusable = true)
                 ) {
                     Column(
-                        Modifier.padding(top = 48.dp, end = 4.dp).width(300.dp)
-                            .shadow(12.dp, RoundedCornerShape(SinusColors.radius(16.dp)))
+                        Modifier.paper().padding(top = 48.dp, end = 4.dp).width(300.dp)
+                            .lift(12.dp, RoundedCornerShape(SinusColors.radius(16.dp)))
                             .clip(RoundedCornerShape(SinusColors.radius(16.dp))).background(SinusColors.surfaceHigh)
                             .border(1.dp, SinusColors.border, RoundedCornerShape(SinusColors.radius(16.dp)))
                             .padding(16.dp)

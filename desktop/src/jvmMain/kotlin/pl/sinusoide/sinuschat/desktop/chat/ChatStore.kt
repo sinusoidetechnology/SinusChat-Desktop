@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import pl.sinusoide.sinuschat.desktop.PhoneLink
+import pl.sinusoide.sinuschat.link.AccountCard
 import pl.sinusoide.sinuschat.link.ChatMessage
 import pl.sinusoide.sinuschat.link.ChatSummary
 import pl.sinusoide.sinuschat.link.LinkFrame
@@ -38,11 +39,12 @@ class ChatStore(
     val calls = pl.sinusoide.sinuschat.desktop.call.CallManager(link)
     val groupCalls = pl.sinusoide.sinuschat.desktop.call.GroupCallManager(link)
     val groups = GroupStore(link) { _events.tryEmit(it) }
-    val themes = ThemeStore(link, media) { _events.tryEmit(it) }
+    val themes = ThemeStore(link, media, cache, blobs) { _events.tryEmit(it) }
 
     companion object {
         const val PAGE = 80
         const val ERROR_OFFLINE = "offline"
+        const val ERROR_OLD_PHONE = "old_phone"
         private const val TYPING_MS = 6_000L
         private const val TYPING_REPEAT_MS = 2_500L
         private const val GHOST_PREFIX = "pcup:"
@@ -51,6 +53,9 @@ class ChatStore(
         private const val PC_SHARE = 0.3f
         private const val PINNED_PAGE = 100
         private const val VOICE_PREFIX = "voice-"
+        private const val DRAFT_MAX = 20_000
+        private const val EXPIRY_CHECK_MS = 30_000L
+        private const val PHONE_FIRST_MS = 1_500L
     }
 
     private class Ghost(val msg: ChatMessage, val batch: String, val staged: String) {
@@ -59,7 +64,7 @@ class ChatStore(
 
     private val initial = cache.loadChats()
 
-    private val _chats = MutableStateFlow(initial.first)
+    private val _chats = MutableStateFlow(initial.first.map { if (previewOver(it)) afterExpiry(it, null) else it })
     val chats: StateFlow<List<ChatSummary>> = _chats
 
     private val _hidePreviews = MutableStateFlow(initial.second)
@@ -85,6 +90,21 @@ class ChatStore(
 
     private val _hidden = MutableStateFlow(cache.loadHidden())
     val hidden: StateFlow<Set<String>> = _hidden
+
+    private val _drafts = MutableStateFlow(cache.loadDrafts())
+    val drafts: StateFlow<Map<String, String>> = _drafts
+
+    fun saveDraft(conv: String, text: String) {
+        val clean = text.take(DRAFT_MAX).takeIf { it.isNotBlank() }
+        if (_drafts.value[conv] == clean) return
+        if (clean != null && _chats.value.none { it.id == conv }) return
+        _drafts.update { if (clean == null) it - conv else it + (conv to clean) }
+        cache.saveDrafts(_drafts.value)
+    }
+
+    private val _ttl = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val ttl: StateFlow<Map<String, Long>> = _ttl
+    private val ttlAsked = ConcurrentHashMap.newKeySet<String>()
 
     private val _events = MutableSharedFlow<ChatEvent>(extraBufferCapacity = 64)
     val events: SharedFlow<ChatEvent> = _events
@@ -171,7 +191,7 @@ class ChatStore(
         val out = ArrayList<StoredItem>()
         for (c in convs) {
             for (m in cached(c)) {
-                if (m.kind == ChatMessage.KIND_TEXT || m.kind == ChatMessage.KIND_SYSTEM || m.kind == ChatMessage.KIND_LOCATION) continue
+                if (m.kind == ChatMessage.KIND_TEXT || m.kind == ChatMessage.KIND_SYSTEM || m.kind == ChatMessage.KIND_LOCATION || m.kind == ChatMessage.KIND_ACCOUNT) continue
                 for (key in listOf(MediaVault.fileKey(m.id), MediaVault.voiceKey(m.id))) {
                     val size = media.vault.size(key)
                     if (size > 0) {
@@ -213,6 +233,7 @@ class ChatStore(
             LinkFrame.CHAT_DELETE, LinkFrame.CHAT_BLOCK_DELETE -> {
                 if (_openConv.value == conv) close()
                 _chats.update { list -> list.filter { it.id != conv } }
+                saveDraft(conv, "")
                 perConv.remove(conv)
                 cache.saveMessages(conv, emptyList())
                 timer.execute { media.vault.removeConversation(conv) }
@@ -344,18 +365,21 @@ class ChatStore(
     private val phoneProgress = ConcurrentHashMap<String, Map<String, Float>>()
     private val typingUntil = ConcurrentHashMap<String, Long>()
     private val timer = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "chat-timer").apply { isDaemon = true } }
+    private var expiryTask: java.util.concurrent.ScheduledFuture<*>? = null
     @Volatile private var lastTypingSent = 0L
     @Volatile private var typingConv: String? = null
 
     init {
         link.frameListener = ::onFrame
         link.onLinkUp = ::onLinkUp
+        link.onHello = ::onHello
         link.onForgotten = ::forget
         link.onLinkDown = {
             _profileBusy.value = emptySet()
             voiceBatches.keys.toList().forEach { finishVoice(it, ERROR_OFFLINE) }
             calls.onLinkDown()
             groupCalls.onLinkDown()
+            ttlAsked.clear()
             media.onLinkDown()
             uploads.onLinkDown()
             phoneProgress.clear()
@@ -373,10 +397,18 @@ class ChatStore(
             }
         }
         uploads.onDelivered = ::onDelivered
+        timer.execute(::loadExpiring)
     }
 
     fun emit(event: ChatEvent) {
         _events.tryEmit(event)
+    }
+
+    private val _cover = MutableStateFlow(0)
+    val cover: StateFlow<Int> = _cover
+
+    fun coverSecrets() {
+        _cover.update { it + 1 }
     }
 
     private fun onLinkUp() {
@@ -384,7 +416,27 @@ class ChatStore(
         groupCalls.onLinkUp()
         link.send(LinkFrame.ChatsRequest(refresh = true))
         _openConv.value?.let { link.send(LinkFrame.OpenChat(it, PAGE)) }
-        outbox.values.sortedBy { it.at }.forEach { link.send(LinkFrame.SendText(it.id, it.conv, it.text, it.replyTo)) }
+        outbox.values.filter { it.account == null }.sortedBy { it.at }.forEach { link.send(LinkFrame.SendText(it.id, it.conv, it.text, it.replyTo)) }
+    }
+
+    private fun onHello() {
+        val waiting = outbox.values.filter { it.account != null }.sortedBy { it.at }
+        if (waiting.isEmpty()) return
+        if (accountsReady() == true) {
+            for (m in waiting) m.account?.let { link.send(LinkFrame.SendAccount(m.id, m.conv, it, m.replyTo)) }
+            return
+        }
+        waiting.forEach { outbox.remove(it.id) }
+        waiting.map { it.conv }.distinct().forEach(::showOpen)
+        _events.tryEmit(ChatEvent.SendFailed(ERROR_OLD_PHONE))
+    }
+
+    private fun accountsReady(): Boolean? = link.features.value?.contains(LinkFrame.FEATURE_ACCOUNT)
+
+    fun canSendAccounts(): Boolean {
+        if (accountsReady() != false) return true
+        _events.tryEmit(ChatEvent.SendFailed(ERROR_OLD_PHONE))
+        return false
     }
 
     private fun withOutbox(conv: String, list: List<ChatMessage>): List<ChatMessage> {
@@ -496,6 +548,9 @@ class ChatStore(
         themes.wipe()
         recorder.cancel()
         _hidden.value = emptySet()
+        _drafts.value = emptyMap()
+        _ttl.value = emptyMap()
+        ttlAsked.clear()
         cache.wipe()
         voice.stop()
         media.wipe()
@@ -506,8 +561,89 @@ class ChatStore(
         cache.flush()
     }
 
-    private fun cached(conv: String): List<ChatMessage> =
-        perConv[conv] ?: cache.loadMessages(conv).also { perConv[conv] = it }
+    private fun cached(conv: String): List<ChatMessage> = perConv[conv] ?: run {
+        val stored = cache.loadMessages(conv)
+        val left = withoutExpired(stored)
+        val list = perConv.putIfAbsent(conv, left) ?: left
+        if (left.size != stored.size) dropExpired(conv, stored - left.toSet(), left)
+        if (left.any { it.expiresAt != null }) armExpiry()
+        list
+    }
+
+    private fun loadExpiring() {
+        for (chat in _chats.value) {
+            if (perConv.containsKey(chat.id)) continue
+            if (cache.loadMessages(chat.id).any { it.expiresAt != null }) cached(chat.id)
+        }
+        settlePreviews(initial.first.filter { previewOver(it) }.mapTo(HashSet()) { it.id })
+        armExpiry()
+    }
+
+    private fun previewEnd(c: ChatSummary): Long? = c.lastExpiresAt?.takeIf { it > 0L }?.let {
+        if (link.isConnected && perConv[c.id].isNullOrEmpty()) it + PHONE_FIRST_MS else it
+    }
+
+    private fun settlePreviews(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        val last = ids.associateWith { cached(it).lastOrNull() }
+        _chats.update { list ->
+            list.map { c ->
+                if (c.id in last && (previewOver(c) || c.lastKind == ChatMessage.KIND_VANISHED)) afterExpiry(c, last[c.id]) else c
+            }
+        }
+        cache.saveChats(_chats.value, _hidePreviews.value)
+    }
+
+    @Synchronized
+    private fun armExpiry() {
+        expiryTask?.cancel(false)
+        val next = (perConv.values.mapNotNull { list -> list.mapNotNull { it.expiresAt?.takeIf { at -> at > 0L } }.minOrNull() } +
+            _chats.value.mapNotNull(::previewEnd)).minOrNull()
+        expiryTask = next?.let {
+            val wait = (it - System.currentTimeMillis()).coerceIn(20L, EXPIRY_CHECK_MS)
+            runCatching { timer.schedule(::sweepExpired, wait, TimeUnit.MILLISECONDS) }.getOrNull()
+        }
+    }
+
+    private fun sweepExpired() {
+        for (conv in perConv.keys.toList()) {
+            var gone = emptyList<ChatMessage>()
+            val left = perConv.computeIfPresent(conv) { _, list ->
+                val keep = withoutExpired(list)
+                gone = if (keep.size == list.size) emptyList() else list - keep.toSet()
+                keep
+            } ?: continue
+            if (gone.isNotEmpty()) dropExpired(conv, gone, left)
+        }
+        val now = System.currentTimeMillis()
+        settlePreviews(_chats.value.filter { c -> previewEnd(c)?.let { it <= now } == true }.mapTo(HashSet()) { it.id })
+        armExpiry()
+    }
+
+    private fun dropExpired(conv: String, gone: List<ChatMessage>, left: List<ChatMessage>) {
+        val ids = gone.mapTo(HashSet()) { it.id }
+        cache.saveMessages(conv, left)
+        forgetMedia(ids)
+        _pinned.update { p -> if (p == null || p.conv != conv) p else Pinned(conv, p.items.filter { it.id !in ids }) }
+        val lastGone = gone.maxOf { it.at }
+        val last = left.lastOrNull()
+        if (last == null || last.at < lastGone) {
+            _chats.update { list ->
+                list.map { c ->
+                    if (c.id != conv || c.lastAt > lastGone) c else afterExpiry(c, last)
+                }
+            }
+            cache.saveChats(_chats.value, _hidePreviews.value)
+        }
+        showOpen(conv)
+    }
+
+    private fun forgetMedia(ids: Collection<String>) {
+        for (id in ids) {
+            if (voice.state.value?.msg == id) voice.stop()
+            media.forget(id)
+        }
+    }
 
     fun open(conv: String) {
         val prev = _openConv.value
@@ -537,6 +673,10 @@ class ChatStore(
         if (!link.send(LinkFrame.OlderMessages(conv, first.at, PAGE))) _loadingOlder.value = false
     }
 
+    val linkCleanerOn: Boolean get() = link.linkCleaner.value
+    val linkCleanerRemember: Boolean get() = link.linkCleanerRemember
+    fun rememberLinkCleaner() = link.rememberLinkCleaner()
+
     fun send(text: String, replyTo: String?): Boolean {
         val conv = _openConv.value ?: return false
         val clean = text.trim()
@@ -560,6 +700,18 @@ class ChatStore(
     }
 
     private fun sendText(conv: String, clean: String, replyTo: String?): Boolean {
+        link.send(LinkFrame.SendText(queue(conv, clean, replyTo, null), conv, clean, replyTo))
+        return true
+    }
+
+    fun sendAccount(conv: String, card: AccountCard, replyTo: String?): Boolean {
+        if (!canSendAccounts()) return false
+        val id = queue(conv, "", replyTo, card)
+        if (accountsReady() == true) link.send(LinkFrame.SendAccount(id, conv, card, replyTo))
+        return true
+    }
+
+    private fun queue(conv: String, text: String, replyTo: String?, card: AccountCard?): String {
         val id = UUID.randomUUID().toString()
         val known = cached(conv)
         val reply = replyTo?.let { r -> known.firstOrNull { it.id == r } }
@@ -568,15 +720,16 @@ class ChatStore(
             conv = conv,
             sender = known.lastOrNull { it.mine }?.sender.orEmpty(),
             mine = true,
-            text = clean,
+            text = text,
+            kind = if (card == null) ChatMessage.KIND_TEXT else ChatMessage.KIND_ACCOUNT,
             at = maxOf(System.currentTimeMillis(), (known.lastOrNull()?.at ?: 0L) + 1),
             status = ChatMessage.STATUS_PENDING,
             replyTo = replyTo,
-            replyText = reply?.text?.take(200)
+            replyText = reply?.text?.take(200),
+            account = card
         )
         showOpen(conv)
-        link.send(LinkFrame.SendText(id, conv, clean, replyTo))
-        return true
+        return id
     }
 
     private val pendingDeletes = ConcurrentHashMap<String, java.util.concurrent.ScheduledFuture<*>>()
@@ -605,6 +758,7 @@ class ChatStore(
     private fun onDeleted(conv: String, ids: List<String>) {
         val drop = ids.toSet()
         val next = cached(conv).filter { it.id !in drop }
+        forgetMedia(drop)
         perConv[conv] = next
         cache.saveMessages(conv, next)
         if (_openConv.value == conv) _messages.value = withOutbox(conv, next)
@@ -625,10 +779,20 @@ class ChatStore(
         cache.saveHidden(_hidden.value)
     }
 
-    fun forward(conv: String, texts: List<String>): Boolean {
-        val clean = texts.map { it.trim() }.filter { it.isNotEmpty() }
-        if (clean.isEmpty()) return false
-        val ok = clean.all { link.send(LinkFrame.SendText(UUID.randomUUID().toString(), conv, it)) }
+    fun canForward(m: ChatMessage): Boolean =
+        !m.viewOnce && (m.kind == ChatMessage.KIND_TEXT && m.text.isNotBlank() || m.account != null && canChange(m))
+
+    fun forward(conv: String, items: List<ChatMessage>): Boolean {
+        val picked = items.filter(::canForward)
+        if (picked.isEmpty() || picked.any { it.account != null } && !canSendAccounts()) return false
+        val ok = picked.all { m ->
+            val id = UUID.randomUUID().toString()
+            val card = m.account
+            link.send(
+                if (card == null) LinkFrame.SendText(id, conv, m.text.trim())
+                else LinkFrame.SendAccount(id, conv, card.withoutFile(), source = m.id)
+            )
+        }
         if (!ok) _events.tryEmit(ChatEvent.SendFailed(ERROR_OFFLINE))
         return ok
     }
@@ -687,6 +851,18 @@ class ChatStore(
         link.send(LinkFrame.PinnedRequest(conv))
     }
 
+    fun isMe(conv: String, hash: String): Boolean {
+        myHash(conv)?.let { return it == hash }
+        return _chats.value.firstOrNull { it.id == conv }?.let { !it.isGroup && it.peer != hash } == true
+    }
+
+    fun personName(conv: String, hash: String): String? {
+        if (isMe(conv, hash)) return null
+        groups.info.value[conv]?.members?.firstOrNull { it.hash == hash }?.name?.ifBlank { null }?.let { return it }
+        _chats.value.firstOrNull { !it.isGroup && it.peer == hash }?.title?.ifBlank { null }?.let { return it }
+        return cached(conv).lastOrNull { it.sender == hash && it.senderName.isNotBlank() }?.senderName
+    }
+
     private fun myHash(conv: String): String? =
         groups.info.value[conv]?.me?.ifBlank { null }
             ?: cached(conv).lastOrNull { it.mine && it.sender.isNotEmpty() && !isLocalOnly(it.id) }?.sender
@@ -701,7 +877,7 @@ class ChatStore(
     }
 
     private fun onPinned(f: LinkFrame.PinnedList) {
-        _pinned.value = Pinned(f.conv, f.items.sortedByDescending { it.at })
+        _pinned.value = Pinned(f.conv, f.items.map(::withoutHint).sortedByDescending { it.at })
         val ids = f.items.mapTo(HashSet()) { it.id }
         val complete = f.items.size < PINNED_PAGE
         val list = cached(f.conv)
@@ -803,6 +979,7 @@ class ChatStore(
                 _chats.value = frame.items
                 _hidePreviews.value = frame.hidePreviews
                 cache.saveChats(frame.items, frame.hidePreviews)
+                if (frame.items.any { it.lastExpiresAt != null }) armExpiry()
             }
             is LinkFrame.Messages -> onMessages(frame)
             is LinkFrame.SendProgress -> {
@@ -822,7 +999,10 @@ class ChatStore(
             is LinkFrame.TypingIn -> if (frame.typing) setTyping(frame.conv, frame.name) else clearTyping(frame.conv)
             is LinkFrame.MessagesDeleted -> onDeleted(frame.conv, frame.ids)
             is LinkFrame.PinnedList -> onPinned(frame)
-            is LinkFrame.ContactInfo -> _contact.value = frame
+            is LinkFrame.ContactInfo -> {
+                _contact.value = frame
+                _ttl.update { it + (frame.conv to frame.ttlMs) }
+            }
             is LinkFrame.TranslateOffer -> _trOffers.update { it + (frame.conv to frame) }
             is LinkFrame.TranslateSendOffer -> _trSend.value = frame
             is LinkFrame.TranslateInfo -> _trInfo.value = frame
@@ -854,16 +1034,26 @@ class ChatStore(
         }
     }
 
+    private fun withoutHint(m: ChatMessage): ChatMessage = if (m.account == null || m.text.isEmpty()) m else m.copy(text = "")
+
     private fun onMessages(frame: LinkFrame.Messages) {
         val conv = frame.conv
         val before = cached(conv)
-        val merged = if (frame.mode == LinkFrame.MODE_OLDER) {
-            mergeOlder(before, frame.items)
-        } else {
-            mergeLatest(before, frame.items, frame.more)
-        }
+        val items = frame.items.map(::withoutHint)
+        val merged = withoutExpired(
+            if (frame.mode == LinkFrame.MODE_OLDER) mergeOlder(before, items) else mergeLatest(before, items, frame.more)
+        )
         perConv[conv] = merged
         cache.saveMessages(conv, merged)
+        if (before.any { it.expiresAt != null }) {
+            val ids = merged.mapTo(HashSet()) { it.id }
+            forgetMedia(before.filter { it.expiresAt != null && it.id !in ids }.map { it.id })
+        }
+        if (merged.any { it.expiresAt != null }) {
+            armExpiry()
+            val personal = _chats.value.firstOrNull { it.id == conv }?.isGroup == false
+            if (personal && conv !in _ttl.value && ttlAsked.add(conv)) link.send(LinkFrame.ContactRequest(conv))
+        }
         if (_openConv.value == conv) {
             _messages.value = withOutbox(conv, merged)
             if (frame.mode == LinkFrame.MODE_OLDER) {
@@ -891,6 +1081,21 @@ class ChatStore(
 }
 
 private fun avatarKeyOf(c: ChatSummary): String = if (c.isGroup || c.peer.isEmpty()) c.id else c.peer
+
+fun previewOver(c: ChatSummary, now: Long = System.currentTimeMillis()): Boolean = c.lastExpiresAt?.let { it in 1..now } == true
+
+fun afterExpiry(c: ChatSummary, last: ChatMessage?): ChatSummary = c.copy(
+    lastText = last?.text.orEmpty().take(200),
+    lastKind = last?.kind ?: ChatMessage.KIND_VANISHED,
+    lastFromMe = last?.mine == true,
+    lastStatus = last?.status.orEmpty(),
+    lastExpiresAt = last?.expiresAt
+)
+
+fun withoutExpired(list: List<ChatMessage>, now: Long = System.currentTimeMillis()): List<ChatMessage> {
+    fun expired(m: ChatMessage) = m.expiresAt?.let { it in 1..now } == true
+    return if (list.none(::expired)) list else list.filterNot(::expired)
+}
 
 fun mergeLatest(cached: List<ChatMessage>, window: List<ChatMessage>, more: Boolean): List<ChatMessage> {
     if (!more) return window.sortedBy { it.at }

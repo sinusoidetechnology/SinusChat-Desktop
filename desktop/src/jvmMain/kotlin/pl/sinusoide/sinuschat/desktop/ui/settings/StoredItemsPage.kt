@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
+import pl.sinusoide.sinuschat.desktop.ui.anim.SineLoader
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -72,7 +72,7 @@ internal fun StoredItemsPage(store: ChatStore, filter: StorageFilter, onToast: (
     Spacer(Modifier.height(8.dp))
     if (current == null) {
         Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(color = SinusColors.primary, strokeWidth = 2.5.dp, modifier = Modifier.size(30.dp))
+            SineLoader(SinusColors.primary, Modifier.size(30.dp))
         }
         return
     }

@@ -4,7 +4,11 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -50,6 +54,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
@@ -85,6 +90,7 @@ import java.awt.Frame
 import java.io.File
 import kotlin.math.PI
 import kotlin.math.sin
+import pl.sinusoide.sinuschat.desktop.ui.edge
 
 private val disc = Color(0x73000000)
 private val chip = Color(0x8C000000)
@@ -134,9 +140,9 @@ object MediaActions {
         }
     }
 
-    fun chooseOpen(title: String): List<File> {
+    fun chooseOpen(title: String, many: Boolean = true): List<File> {
         val dialog = FileDialog(null as Frame?, title, FileDialog.LOAD)
-        dialog.isMultipleMode = true
+        dialog.isMultipleMode = many
         dialog.isVisible = true
         return dialog.files?.toList().orEmpty()
     }
@@ -262,6 +268,49 @@ object MediaActions {
         }
     }
 
+    fun requestSaveKey(store: ChatStore, m: ChatMessage) {
+        val name = Downloads.cleanName(m.account?.fileName).ifEmpty { return }
+        if (FileSafety.isRisky(name)) SafeEngine.warnDangerous(name, null) { saveKey(store, m, name) }
+        else SafeEngine.guard(SafeEngine.Risk.SAVE_FILE, name) { saveKey(store, m, name) }
+    }
+
+    private fun saveKey(store: ChatStore, m: ChatMessage, name: String) {
+        val dest = runCatching { Downloads.reserve(name) }.getOrElse {
+            store.emit(ChatEvent.MediaFailed(MediaStore.ERROR_WRITE))
+            return
+        }
+        fun done(error: String?) {
+            if (error == null) {
+                FileSafety.markFromInternet(dest)
+                FileSafety.ownerOnly(dest)
+                store.emit(ChatEvent.Saved(dest))
+                return
+            }
+            if (dest.length() == 0L) dest.delete()
+            if (error != MediaStore.ERROR_CANCELLED) store.emit(ChatEvent.MediaFailed(error))
+        }
+        m.account?.fileBytes()?.let { data ->
+            done(if (runCatching { dest.writeBytes(data) }.isSuccess) null else MediaStore.ERROR_WRITE)
+            return
+        }
+        val part = File(dest.parentFile, dest.name + ".part")
+        store.media.fetch(m.conv, m.id, LinkFrame.MEDIA_KEY, part) { r ->
+            if (r is MediaStore.Result.Saved) {
+                dest.delete()
+                if (part.renameTo(dest)) {
+                    done(null)
+                    return@fetch
+                }
+            }
+            part.delete()
+            done(when (r) {
+                is MediaStore.Result.Saved -> MediaStore.ERROR_WRITE
+                is MediaStore.Result.Failed -> r.error
+                else -> LinkFrame.ERROR_FAILED
+            })
+        }
+    }
+
     fun openInSandbox(store: ChatStore, m: ChatMessage, starting: String, failed: String) {
         if (!FileSafety.sandboxAvailable) {
             store.emit(ChatEvent.Info(failed))
@@ -337,6 +386,7 @@ fun MediaContent(store: ChatStore, m: ChatMessage, onOpenImage: (ChatMessage) ->
         m.kind == ChatMessage.KIND_VOICE -> VoiceRow(store, m)
         m.kind == ChatMessage.KIND_FILE -> DocCard(store, m)
         m.kind == ChatMessage.KIND_LOCATION -> LocationBox()
+        m.kind == ChatMessage.KIND_ACCOUNT -> AccountBox(store, m)
     }
 }
 
@@ -520,9 +570,16 @@ fun AlbumGrid(store: ChatStore, items: List<ChatMessage>, onOpenImage: (ChatMess
     val local by store.uploads.itemProgress.collectAsState()
     val sendings = items.map { store.sendProgress(it, phone, local) }
     val pending = sendings.count { it != null }
+    val thumbMap by store.media.thumbs.collectAsState()
+    val thumbs = items.map { thumbMap[it.id] }
+    val progress by store.media.progress.collectAsState()
+    val gone by store.media.gone.collectAsState()
+    val wanted = items.indices.filter { thumbs[it] != null || items[it].id !in gone }
+    val missing = wanted.filter { thumbs[it] == null }.map { items[it] }
+    val central = pending == 0 && missing.isNotEmpty()
     @Composable
     fun tile(index: Int, w: Dp, h: Dp) {
-        AlbumTile(store, shown[index], w, h, if (index == shown.lastIndex) more else 0, pending > 0, onOpenImage)
+        AlbumTile(store, shown[index], w, h, if (index == shown.lastIndex) more else 0, pending > 0, central, onOpenImage)
     }
     Box(contentAlignment = Alignment.Center) {
     Column(Modifier.clip(RoundedCornerShape(14.dp)), verticalArrangement = Arrangement.spacedBy(gap)) {
@@ -563,11 +620,29 @@ fun AlbumGrid(store: ChatStore, items: List<ChatMessage>, onOpenImage: (ChatMess
             }
         }
     }
+    if (central) {
+        val ms = LocalMediaStrings.current
+        val busy = missing.any { progress[it.id] != null }
+        val total = wanted.sumOf { i -> (if (thumbs[i] != null) 1f else progress[items[i].id] ?: 0f).toDouble() }.toFloat() /
+            wanted.size.coerceAtLeast(1)
+        val label = if (busy) ms.albumDownloaded(wanted.size - missing.size, wanted.size) else ms.albumDownloadAll(missing.size)
+        val start = { missing.forEach { store.media.downloadPhoto(it.conv, it.id) } }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Disc("ic_download", 56.dp, if (busy) total else null,
+                if (busy) Modifier else Modifier.clickable { start() }.pointerHoverIcon(PointerIcon.Hand))
+            Spacer(Modifier.height(6.dp))
+            Box(Modifier.clip(RoundedCornerShape(10.dp)).background(chip)
+                .then(if (busy) Modifier else Modifier.clickable { start() }.pointerHoverIcon(PointerIcon.Hand))
+                .padding(horizontal = 9.dp, vertical = 3.dp)) {
+                Text(label, color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
     }
 }
 
 @Composable
-private fun AlbumTile(store: ChatStore, m: ChatMessage, w: Dp, h: Dp, more: Int, groupSending: Boolean, onOpenImage: (ChatMessage) -> Unit) {
+private fun AlbumTile(store: ChatStore, m: ChatMessage, w: Dp, h: Dp, more: Int, groupSending: Boolean, central: Boolean, onOpenImage: (ChatMessage) -> Unit) {
     val img = thumbOf(store, m)
     val progress by store.media.progress.collectAsState()
     val gone by store.media.gone.collectAsState()
@@ -590,8 +665,9 @@ private fun AlbumTile(store: ChatStore, m: ChatMessage, w: Dp, h: Dp, more: Int,
         if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         when {
             sending != null -> if (!groupSending) SendDisc(44.dp, sending)
-            p != null -> Disc("ic_download", 44.dp, p)
             missing -> Disc("ic_no_media", 44.dp, null)
+            central -> Unit
+            p != null -> Disc("ic_download", 44.dp, p)
             img == null -> Disc("ic_download", 44.dp, null)
         }
         if (more > 0) {
@@ -624,6 +700,11 @@ private fun DocCard(store: ChatStore, m: ChatMessage) {
     val onDark = m.mine || SinusColors.palette.dark
     val ink = if (m.mine) onMineColor else SinusColors.textPrimary
     val iconInk = if (onDark && onMineColor == Color.White) Color.White else SinusColors.primary
+    val preview = sending == null && !missing && hasCodePreview(m)
+    var expanded by remember(m.id) { mutableStateOf(false) }
+    val turn by androidx.compose.animation.core.animateFloatAsState(if (expanded) 180f else 0f, tween(220))
+    val ds = remember(c) { pl.sinusoide.sinuschat.desktop.i18n.DetailStrings.of(c) }
+    Column {
     Row(
         Modifier.width(260.dp).clip(RoundedCornerShape(SinusColors.radius(12.dp))).background(if (onDark) Color(0x30FFFFFF) else Color(0x12000000))
             .clickable {
@@ -655,10 +736,21 @@ private fun DocCard(store: ChatStore, m: ChatMessage) {
                 fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp)
             )
         }
+        if (preview) {
+            Spacer(Modifier.width(6.dp))
+            SinusIcon(
+                "ic_chevron_down", iconInk,
+                Modifier.size(30.dp).clip(CircleShape).clickable { expanded = !expanded }.pointerHoverIcon(PointerIcon.Hand)
+                    .padding(4.dp).graphicsLayer { rotationZ = turn },
+                if (expanded) ds.codeHide else ds.codeShow
+            )
+        }
         if (p == null) {
             Spacer(Modifier.width(8.dp))
             SinusIcon(if (missing) "ic_no_media" else "ic_download", iconInk, Modifier.size(28.dp).padding(4.dp), ms.save)
         }
+    }
+    if (preview) CodeFilePreview(store, m, expanded, 260.dp) { expanded = false }
     }
 }
 
@@ -675,11 +767,15 @@ private fun VoiceRow(store: ChatStore, m: ChatMessage) {
         if (!running) return@LaunchedEffect
         while (true) withFrameNanos { store.voice.positionNow(m.id)?.let { smoothMs = it } }
     }
+    var scrub by remember(m.id) { mutableStateOf<Float?>(null) }
+    val held = scrub
     val positionMs = when {
         playing == null -> 0L
+        held != null -> (held * total).toLong()
         running && smoothMs > 0 -> smoothMs
         else -> playing.positionMs
     }
+    val canSeek = playing != null && total > 0
     val fraction = if (playing != null && total > 0) (positionMs.toFloat() / total).coerceIn(0f, 1f) else 0f
     val accent = if (m.mine) onMineColor else SinusColors.primary
     val unplayed = if (m.mine) onMineColor.copy(alpha = 0.4f) else SinusColors.textSecondary.copy(alpha = 0x55 / 255f)
@@ -697,7 +793,33 @@ private fun VoiceRow(store: ChatStore, m: ChatMessage) {
                 else -> SinusIcon("ic_play_voice", accent, Modifier.size(24.dp))
             }
         }
-        VoiceWave(m.id, fraction, playing?.playing == true, accent, unplayed, Modifier.weight(1f).padding(horizontal = 8.dp).height(28.dp))
+        VoiceWave(
+            m.id, fraction, playing?.playing == true, accent, unplayed,
+            Modifier.weight(1f).height(28.dp)
+                .then(
+                    if (!canSeek) Modifier
+                    else Modifier.pointerHoverIcon(PointerIcon.Hand).pointerInput(m.id) {
+                        val inset = 8.dp.toPx()
+                        fun at(x: Float) = ((x - inset) / (size.width - 2 * inset).coerceAtLeast(1f)).coerceIn(0f, 0.99f)
+                        awaitEachGesture {
+                            val down = awaitFirstDown()
+                            if (!currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
+                            val resume = store.voice.state.value?.let { it.msg == m.id && it.playing } == true
+                            if (resume) store.voice.toggle(m.id)
+                            scrub = at(down.position.x)
+                            drag(down.id) { change ->
+                                change.consume()
+                                scrub = at(change.position.x)
+                            }
+                            scrub?.let { store.voice.seek(m.id, it) }
+                            if (resume) store.voice.toggle(m.id)
+                            smoothMs = 0L
+                            scrub = null
+                        }
+                    }
+                )
+                .padding(horizontal = 8.dp)
+        )
         Text(
             MediaActions.formatDuration(if (playing != null && positionMs > 0) positionMs else total),
             color = if (m.mine) onMineColor.copy(alpha = 0.8f) else SinusColors.textSecondary, fontSize = 14.sp,
@@ -839,7 +961,7 @@ private fun StagedChip(store: ChatStore, conv: String, item: UploadQueue.Staged)
     Box(Modifier.pointerInput(item.id, conv) { detectTapGestures(onDoubleTap = { toggleOnce() }) }) {
         if (item.isMedia) {
             Box(
-                Modifier.size(84.dp).clip(RoundedCornerShape(12.dp)).background(SinusColors.card),
+                Modifier.size(84.dp).clip(RoundedCornerShape(12.dp)).background(SinusColors.card).edge(RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 val p = preview
@@ -869,10 +991,10 @@ private fun StagedChip(store: ChatStore, conv: String, item: UploadQueue.Staged)
             }
         } else {
             Row(
-                Modifier.clip(RoundedCornerShape(12.dp)).background(SinusColors.surfaceVariant).padding(6.dp),
+                Modifier.clip(RoundedCornerShape(12.dp)).background(SinusColors.surfaceVariant).edge(RoundedCornerShape(12.dp)).padding(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)).background(SinusColors.card), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)).background(SinusColors.card).edge(RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
                     SinusIcon(MediaActions.fileIcon(item.name), SinusColors.textSecondary, Modifier.size(24.dp))
                 }
                 Spacer(Modifier.width(8.dp))

@@ -108,6 +108,8 @@ data class DeviceState(
     val manualPort: Int = 0,
     val theme: String? = null,
     val safetyPrompts: Boolean = true,
+    val linkCleaner: Boolean = true,
+    val linkCleanerRemember: Boolean = false,
     val window: WindowBounds? = null,
     val notify: NotifyPrefs = NotifyPrefs(),
     val aiEnabled: Boolean = false

@@ -6,14 +6,16 @@ import java.net.URI
 
 object SafeEngine {
 
-    enum class Risk { OPEN_LINK, OPEN_FILE, SAVE_FILE, DANGEROUS_FILE }
+    enum class Risk { OPEN_LINK, OPEN_FILE, SAVE_FILE, DANGEROUS_FILE, LINK_TRACKER }
 
     class Ask(
         val risk: Risk,
         val subject: String,
         val onProceed: () -> Unit,
         val onCancel: (() -> Unit)?,
-        val onSandbox: (() -> Unit)? = null
+        val onSandbox: (() -> Unit)? = null,
+        val onAlt: (() -> Unit)? = null,
+        val onDecline: (() -> Unit)? = null
     )
 
     @Volatile var enabled = true
@@ -31,6 +33,22 @@ object SafeEngine {
 
     fun warnDangerous(subject: String?, onSandbox: (() -> Unit)?, onCancel: (() -> Unit)? = null, onProceed: () -> Unit) {
         show(Ask(Risk.DANGEROUS_FILE, subject.orEmpty(), onProceed, onCancel, onSandbox))
+    }
+
+    fun askTracker(onYes: () -> Unit, onRemember: () -> Unit, onNo: () -> Unit, onCancel: () -> Unit) {
+        show(Ask(Risk.LINK_TRACKER, "", onYes, onCancel, onAlt = onRemember, onDecline = onNo))
+    }
+
+    fun alt(ask: Ask) {
+        val action = ask.onAlt ?: return
+        if (!_pending.compareAndSet(ask, null)) return
+        action()
+    }
+
+    fun decline(ask: Ask) {
+        val action = ask.onDecline ?: return
+        if (!_pending.compareAndSet(ask, null)) return
+        action()
     }
 
     fun openLink(url: String, open: (String) -> Unit) {

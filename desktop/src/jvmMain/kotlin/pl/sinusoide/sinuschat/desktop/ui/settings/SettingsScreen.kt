@@ -90,6 +90,10 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import pl.sinusoide.sinuschat.desktop.ui.edge
+import pl.sinusoide.sinuschat.desktop.ui.paper
+import pl.sinusoide.sinuschat.desktop.ui.Paper
+import pl.sinusoide.sinuschat.desktop.ui.paperSwitch
 
 private enum class Page {
     MAIN, PRIVACY, LOCK, DEVICES, NOTIFY, STORAGE, THEMES, LANGUAGE,
@@ -98,10 +102,10 @@ private enum class Page {
 
 private class Entry(val page: Page, val icon: String, val color: Color, val title: String, val sub: String)
 
-private val orange = Color(0xFFE67E22)
-private val mint = Color(0xFF2FA88F)
-private val red = Color(0xFFE5484D)
-private val green = Color(0xFF3FB97A)
+private val orange: Color get() = SinusColors.ink(Color(0xFFE67E22))
+private val mint: Color get() = SinusColors.ink(Color(0xFF2FA88F))
+private val red: Color get() = SinusColors.ink(Color(0xFFE5484D))
+private val green: Color get() = SinusColors.ink(Color(0xFF3FB97A))
 
 @Composable
 private fun placeholders(ps: pl.sinusoide.sinuschat.desktop.i18n.ProfileStrings): Map<Page, Entry> = listOf(
@@ -130,9 +134,9 @@ private fun depth(p: Page): Int = when (p) {
     else -> 1
 }
 
-private val violet = Color(0xFF9B6BE0)
-private val teal = Color(0xFF26A5B8)
-private val pink = Color(0xFFE0578B)
+private val violet: Color get() = SinusColors.ink(Color(0xFF9B6BE0))
+private val teal: Color get() = SinusColors.ink(Color(0xFF26A5B8))
+private val pink: Color get() = SinusColors.ink(Color(0xFFE0578B))
 
 @Composable
 fun SettingsScreen(
@@ -263,7 +267,7 @@ fun SettingsScreen(
                                 SearchResults(searchEntries(s, extra), query, ps) { target ->
                                     closeSearch()
                                     when (target) {
-                                        Page.DOCS -> runCatching { uri.openUri(docsUrl(language.code)) }
+                                        Page.DOCS -> page = Page.DOCS
                                         Page.WHATS_NEW -> runCatching { uri.openUri(whatsNewUrl(language.code)) }
                                         else -> page = target
                                     }
@@ -271,7 +275,7 @@ fun SettingsScreen(
                             } else {
                                 MainPage(link, lock, language, store, ps, extra, { renaming = true }, { photoOpen = true }, { toast = it }) { target ->
                                     when (target) {
-                                        Page.DOCS -> runCatching { uri.openUri(docsUrl(language.code)) }
+                                        Page.DOCS -> page = Page.DOCS
                                         Page.WHATS_NEW -> runCatching { uri.openUri(whatsNewUrl(language.code)) }
                                         else -> page = target
                                     }
@@ -284,6 +288,7 @@ fun SettingsScreen(
                             Page.BACKUP -> HandoffPage(link, store, pl.sinusoide.sinuschat.link.LinkFrame.SECTION_BACKUP)
                             Page.REPORT -> HandoffPage(link, store, pl.sinusoide.sinuschat.link.LinkFrame.SECTION_REPORT_DESKTOP)
                             Page.SUPPORT -> SupportPage { toast = it }
+                            Page.DOCS -> DocsPage(language.code)
                             Page.TRANSLATE -> if (store != null) TranslatePage(link, store) { toast = it }
                             Page.DIAGNOSTICS -> DiagnosticsPage(link, store, lock, language.code ?: "pl")
                             Page.NOTIFY -> NotificationsPage(link, onTestNotification, hs.notifyLocal) { toast = it }
@@ -552,15 +557,13 @@ private fun lockStatus(hasPin: Boolean, hello: Boolean): String {
     }
 }
 
-private fun docsUrl(code: String?): String = "https://sinusoide.pl/dokumentacja.html?lang=" + (if (code == "pl") "pl" else "en")
-
 private fun whatsNewUrl(code: String?): String = "https://sinusoide.pl/nowosci.html?lang=" + (if (code == "pl") "pl" else "en") + "#komputer"
 
 @Composable
 private fun PrivacyPage(link: PhoneLink, lock: LockManager, accountLabel: String, openAccount: () -> Unit, openLock: () -> Unit) {
     val s = LocalSettingsStrings.current
     val config by lock.config.collectAsState()
-    val color = if (config.hasPin) SinusColors.online else Color(0xFFE67E22)
+    val color = if (config.hasPin) SinusColors.online else SinusColors.ink(Color(0xFFE67E22))
     Spacer(Modifier.height(8.dp))
     Hero(
         "ic_shield", color,
@@ -576,6 +579,12 @@ private fun PrivacyPage(link: PhoneLink, lock: LockManager, accountLabel: String
     SectionTitle(s.sectionAccount)
     Card {
         NavRow("ic_privacy_warning", violet, accountLabel, "", onClick = openAccount)
+    }
+    val safeS = pl.sinusoide.sinuschat.desktop.i18n.SafeStrings.of(LocalChatStrings.current)
+    val cleaner by link.linkCleaner.collectAsState()
+    SectionTitle(safeS.section)
+    Card {
+        SwitchRow("ic_link", SinusColors.primary, safeS.trackerToggle, safeS.trackerToggleDesc, cleaner) { link.setLinkCleaner(it) }
     }
     val rs = pl.sinusoide.sinuschat.desktop.i18n.RunStrings.of(LocalChatStrings.current)
     val prefs by link.notifyPrefs.collectAsState()
@@ -737,6 +746,7 @@ private fun LockPage(
     if (chooseRange) {
         AlertDialog(
             onDismissRequest = { chooseRange = false },
+            modifier = Modifier.paper().edge(androidx.compose.material3.AlertDialogDefaults.shape),
             containerColor = SinusColors.card,
             title = { Text(s.rangeTitle, color = SinusColors.textPrimary) },
             text = {
@@ -772,6 +782,7 @@ private fun LockPage(
     if (chooseRelock) {
         AlertDialog(
             onDismissRequest = { chooseRelock = false },
+            modifier = Modifier.paper().edge(androidx.compose.material3.AlertDialogDefaults.shape),
             containerColor = SinusColors.card,
             title = { Text(s.autoTitle, color = SinusColors.textPrimary) },
             text = {
@@ -893,22 +904,21 @@ private fun ThemesPage(link: PhoneLink) {
     val current by link.theme.collectAsState()
     val names = mapOf(
         Themes.FLOW to s.themeFlow, Themes.DARK to s.themeDark, Themes.LIGHT to s.themeLight,
-        Themes.SYSTEM to s.themeSystem, Themes.RETRO to s.themeRetro
+        Themes.SYSTEM to s.themeSystem, Themes.RETRO to s.themeRetro, Themes.PAPER to s.themePaper
     )
     val descs = mapOf(
         Themes.FLOW to s.descFlow, Themes.DARK to s.descDark, Themes.LIGHT to s.descLight,
-        Themes.SYSTEM to s.descSystem, Themes.RETRO to s.descRetro
+        Themes.SYSTEM to s.descSystem, Themes.RETRO to s.descRetro, Themes.PAPER to s.descPaper
     )
+    Paper.KeepColour()
     SectionTitle(s.appTheme)
-    for ((r, pair) in Themes.ORDER.chunked(2).withIndex()) {
+    for ((r, pair) in Themes.available().chunked(2).withIndex()) {
         Row(Modifier.fillMaxWidth().padding(top = if (r > 0) 12.dp else 0.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             for (key in pair) {
-                val enabled = key != Themes.SYSTEM || Themes.systemAvailable
                 ThemeTile(
                     name = names[key].orEmpty(),
-                    palette = if (key == Themes.SYSTEM && !Themes.systemAvailable) Themes.dark else Themes.of(key),
+                    palette = Themes.of(key),
                     selected = key == current,
-                    enabled = enabled,
                     modifier = Modifier.weight(1f)
                 ) { if (key != current) link.setTheme(key) }
             }
@@ -916,28 +926,22 @@ private fun ThemesPage(link: PhoneLink) {
         }
     }
     Column(
-        Modifier.padding(top = 18.dp).fillMaxWidth().clip(RoundedCornerShape(SinusColors.radius(18.dp))).background(SinusColors.card)
+        Modifier.padding(top = 18.dp).fillMaxWidth().clip(RoundedCornerShape(SinusColors.radius(18.dp))).background(SinusColors.card).edge(RoundedCornerShape(SinusColors.radius(18.dp)))
             .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
         Text(s.themeSelected(names[current] ?: s.themeDark), color = SinusColors.textPrimary, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
         Text(descs[current] ?: s.descDark, color = SinusColors.textSecondary, fontSize = 13.5.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 4.dp))
     }
-    if (!Themes.systemAvailable) {
-        Text(
-            s.systemUnavailable, color = SinusColors.textSecondary, fontSize = 12.5.sp, textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(top = 14.dp, start = 12.dp, end = 12.dp)
-        )
-    }
 }
 
 @Composable
-private fun ThemeTile(name: String, palette: Palette, selected: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun ThemeTile(name: String, palette: Palette, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(SinusColors.radius(18.dp))
     Column(
-        modifier.alpha(if (enabled) 1f else 0.45f).clip(shape).background(SinusColors.card)
-            .border(if (selected) 2.dp else 1.dp, if (selected) SinusColors.primary else Color.Transparent, shape)
-            .clickable(enabled = enabled, onClick = onClick)
-            .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
+        modifier.clip(shape).background(SinusColors.card)
+            .border(if (selected) 2.dp else 1.dp, if (selected) SinusColors.primary else if (Paper.on) Paper.LINE else Color.Transparent, shape)
+            .clickable(onClick = onClick)
+            .pointerHoverIcon(PointerIcon.Hand)
             .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -967,11 +971,15 @@ private fun ThemeTile(name: String, palette: Palette, selected: Boolean, enabled
 @Composable
 private fun MiniChat(p: Palette) {
     val shape = RoundedCornerShape(p.corner(12.dp))
-    Box(Modifier.fillMaxWidth().height(168.dp).clip(shape).background(p.backgroundSolid)) {
-        if (p.backdrop) ThemeBackdrop(Modifier.matchParentSize())
+    val paper = p.key == Themes.PAPER
+    val sheet = if (paper && !Paper.on) Paper.SHEET else null
+    val other = sheet ?: p.bubbleOther
+    val line = if (paper) Paper.LINE else Color.Transparent
+    Box(Modifier.fillMaxWidth().height(168.dp).clip(shape).background(sheet ?: p.backgroundSolid)) {
+        if (p.backdrop) ThemeBackdrop(Modifier.matchParentSize(), p.key)
         Column(Modifier.fillMaxSize()) {
             Row(
-                Modifier.fillMaxWidth().height(24.dp).background(p.surface).padding(horizontal = 6.dp),
+                Modifier.fillMaxWidth().height(24.dp).background(sheet ?: p.surface).padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(Modifier.size(12.dp).clip(CircleShape).background(p.primary))
@@ -979,12 +987,12 @@ private fun MiniChat(p: Palette) {
                 Box(Modifier.size(34.dp, 5.dp).clip(RoundedCornerShape(3.dp)).background(p.text.copy(alpha = 0.6f)))
             }
             Column(Modifier.weight(1f).fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 4.dp)) {
-                MiniBubble(p.bubbleOther, 0.62f, 18, end = false, corner = p.corner(7.dp))
-                MiniBubble(p.bubbleMine, 0.55f, 18, end = true, corner = p.corner(7.dp))
-                MiniBubble(p.bubbleOther, 0.42f, 14, end = false, corner = p.corner(7.dp))
-                MiniBubble(p.bubbleMine, 0.35f, 14, end = true, corner = p.corner(7.dp))
+                MiniBubble(other, 0.62f, 18, end = false, corner = p.corner(7.dp), line = line)
+                MiniBubble(p.bubbleMine, 0.55f, 18, end = true, corner = p.corner(7.dp), line = line)
+                MiniBubble(other, 0.42f, 14, end = false, corner = p.corner(7.dp), line = line)
+                MiniBubble(p.bubbleMine, 0.35f, 14, end = true, corner = p.corner(7.dp), line = line)
             }
-            Box(Modifier.fillMaxWidth().height(22.dp).background(p.surface).padding(horizontal = 6.dp, vertical = 5.dp)) {
+            Box(Modifier.fillMaxWidth().height(22.dp).background(sheet ?: p.surface).padding(horizontal = 6.dp, vertical = 5.dp)) {
                 Box(Modifier.fillMaxSize().clip(RoundedCornerShape(p.corner(7.dp))).background(p.text.copy(alpha = 0.12f)))
             }
         }
@@ -992,10 +1000,10 @@ private fun MiniChat(p: Palette) {
 }
 
 @Composable
-private fun ColumnScope.MiniBubble(color: Color, fraction: Float, heightDp: Int, end: Boolean, corner: Dp) {
+private fun ColumnScope.MiniBubble(color: Color, fraction: Float, heightDp: Int, end: Boolean, corner: Dp, line: Color) {
     Row(Modifier.fillMaxWidth().padding(bottom = 5.dp)) {
         if (end) Spacer(Modifier.weight(1f - fraction))
-        Box(Modifier.weight(fraction).height(heightDp.dp).clip(RoundedCornerShape(corner)).background(color))
+        Box(Modifier.weight(fraction).height(heightDp.dp).clip(RoundedCornerShape(corner)).background(color).border(1.dp, line, RoundedCornerShape(corner)))
         if (!end) Spacer(Modifier.weight(1f - fraction))
     }
 }
@@ -1011,7 +1019,7 @@ internal fun SectionTitle(text: String, color: Color = SinusColors.primary) {
 @Composable
 internal fun Card(content: @Composable ColumnScope.() -> Unit) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(SinusColors.radius(18.dp))).background(SinusColors.card),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(SinusColors.radius(18.dp))).background(SinusColors.card).edge(RoundedCornerShape(SinusColors.radius(18.dp))),
         content = content
     )
 }
@@ -1024,7 +1032,8 @@ internal fun RowDivider(start: androidx.compose.ui.unit.Dp = 68.dp) {
 @Composable
 internal fun IconTile(icon: String, color: Color) {
     Box(
-        Modifier.padding(end = 14.dp).size(40.dp).clip(RoundedCornerShape(SinusColors.radius(12.dp))).background(color.copy(alpha = 0x24 / 255f)),
+        Modifier.padding(end = 14.dp).size(40.dp).clip(RoundedCornerShape(SinusColors.radius(12.dp)))
+            .background(if (Paper.on) Paper.WASH else color.copy(alpha = 0x24 / 255f)),
         contentAlignment = Alignment.Center
     ) {
         SinusIcon(icon, color, Modifier.size(22.dp))
@@ -1087,7 +1096,7 @@ internal fun SwitchRow(
             checked = checked,
             onCheckedChange = if (enabled) onChange else null,
             enabled = enabled,
-            colors = SwitchDefaults.colors(
+            colors = if (Paper.on) paperSwitch() else SwitchDefaults.colors(
                 checkedTrackColor = SinusColors.primary,
                 checkedThumbColor = Color.White,
                 uncheckedTrackColor = Color(0xFF2A3A4A),
@@ -1101,7 +1110,7 @@ internal fun SwitchRow(
 @Composable
 internal fun Hero(icon: String, color: Color, title: String, desc: String, pills: @Composable () -> Unit) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(SinusColors.radius(20.dp))).background(SinusColors.card)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(SinusColors.radius(20.dp))).background(SinusColors.card).edge(RoundedCornerShape(SinusColors.radius(20.dp)))
             .padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -1140,6 +1149,7 @@ internal fun ConfirmDialog(
     val s = LocalSettingsStrings.current
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.paper().edge(androidx.compose.material3.AlertDialogDefaults.shape),
         containerColor = SinusColors.card,
         icon = {
             Box(Modifier.size(64.dp).clip(CircleShape).background(color.copy(alpha = 0x26 / 255f)), contentAlignment = Alignment.Center) {

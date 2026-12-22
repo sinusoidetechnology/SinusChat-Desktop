@@ -35,6 +35,8 @@ import pl.sinusoide.sinuschat.desktop.ui.SinusColors
 import pl.sinusoide.sinuschat.link.ChatSummary
 import kotlin.math.min
 import kotlin.math.roundToInt
+import androidx.compose.ui.graphics.luminance
+import pl.sinusoide.sinuschat.desktop.ui.Paper
 
 object AvatarColors {
 
@@ -147,7 +149,8 @@ fun Avatar(
             val dot = size * (15f / 54f)
             Box(
                 Modifier.align(Alignment.BottomEnd).size(dot).clip(CircleShape).background(ring)
-                    .padding(dot * (2.5f / 15f)).clip(CircleShape).background(SinusColors.online)
+                    .padding(dot * (2.5f / 15f)).clip(CircleShape)
+                    .background(if (Paper.on && ring.luminance() < 0.5f) Color.White else SinusColors.online)
             )
         }
     }

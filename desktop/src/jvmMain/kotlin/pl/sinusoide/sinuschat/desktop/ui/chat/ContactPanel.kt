@@ -32,7 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
+import pl.sinusoide.sinuschat.desktop.ui.anim.SineLoader
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -49,7 +49,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -87,6 +86,10 @@ import pl.sinusoide.sinuschat.link.LinkFrame
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import pl.sinusoide.sinuschat.desktop.ui.lift
+import pl.sinusoide.sinuschat.desktop.ui.edge
+import pl.sinusoide.sinuschat.desktop.ui.paperSwitch
+import pl.sinusoide.sinuschat.desktop.ui.Paper
 
 private val orange = Color(0xFFF39C12)
 private val shortDate = DateTimeFormatter.ofPattern("dd.MM HH:mm")
@@ -140,6 +143,10 @@ internal fun ContactPanel(
     LaunchedEffect(convId) { store.requestContact(convId) }
     val name = contact?.name?.ifBlank { null } ?: chat.title.ifBlank { s.contact }
     val image = rememberAvatar(store, convId, chat.avatarKey)
+    var photoOpen by remember(convId) { mutableStateOf(false) }
+    if (photoOpen) {
+        AvatarViewer(name, chat.color, image, pl.sinusoide.sinuschat.desktop.i18n.ProfileStrings.of(s).downloadPhoto, { AvatarExport.save(store, name, chat.color, image) }) { photoOpen = false }
+    }
     fun update(u: LinkFrame.ContactUpdate, toast: String? = null) {
         if (store.updateContact(u) && toast != null) store.emit(ChatEvent.Info(toast))
     }
@@ -151,7 +158,7 @@ internal fun ContactPanel(
         )
         Column(
             Modifier.align(Alignment.CenterEnd).fillMaxHeight().widthIn(max = 420.dp).fillMaxWidth()
-                .shadow(18.dp).background(SinusColors.surface)
+                .lift(18.dp).background(SinusColors.surface).edge(androidx.compose.ui.graphics.RectangleShape)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
         ) {
             Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -159,7 +166,7 @@ internal fun ContactPanel(
             }
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
                 Column(Modifier.fillMaxWidth().padding(bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Avatar(name, chat.color, 110.dp, image)
+                    Box(Modifier.clip(androidx.compose.foundation.shape.CircleShape).clickable { photoOpen = true }) { Avatar(name, chat.color, 110.dp, image) }
                     Spacer(Modifier.height(14.dp))
                     Text(
                         name, color = SinusColors.textPrimary, fontSize = 23.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
@@ -192,9 +199,6 @@ internal fun ContactPanel(
                         RoundAction("ic_normal_call", cs.callAudio) { onClose(); store.calls.start(convId, name, false) }
                         RoundAction("ic_call_video_on", cs.video) { onClose(); store.calls.start(convId, name, true) }
                         RoundAction("ic_search", cs.search, onSearch)
-                        RoundAction("ic_download", pl.sinusoide.sinuschat.desktop.i18n.ProfileStrings.of(pl.sinusoide.sinuschat.desktop.i18n.LocalChatStrings.current).downloadPhoto) {
-                            AvatarExport.save(store, name, chat.color, image)
-                        }
                     }
                 }
                 Separator()
@@ -351,7 +355,7 @@ internal fun SwitchPanelRow(icon: String, title: String, subtitle: String, check
         Switch(
             checked = checked,
             onCheckedChange = onChange,
-            colors = SwitchDefaults.colors(
+            colors = if (Paper.on) paperSwitch() else SwitchDefaults.colors(
                 checkedTrackColor = SinusColors.primary,
                 checkedThumbColor = Color.White,
                 uncheckedTrackColor = Color(0xFF2A3A4A),
@@ -378,7 +382,7 @@ internal fun PanelDialog(title: String, cs: ContactStrings, maxWidth: Int, onDis
     ) {
         Column(
             Modifier.padding(24.dp).widthIn(max = maxWidth.dp).fillMaxWidth().heightIn(max = 620.dp).dialogIn()
-                .shadow(if (SinusColors.palette.backdrop) 0.dp else 16.dp, shape).clip(shape).background(sheetFill)
+                .lift(if (SinusColors.palette.backdrop) 0.dp else 16.dp, shape).clip(shape).background(sheetFill)
                 .border(1.dp, sheetStroke, shape)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
         ) {
@@ -538,12 +542,12 @@ private fun SafetyDialog(store: ChatStore, convId: String, name: String, cs: Con
     PanelDialog(cs.safetyTitle, cs, 460, onDismiss) {
         Column(Modifier.padding(horizontal = 22.dp).padding(bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             when {
-                shown == null -> CircularProgressIndicator(color = SinusColors.primary, strokeWidth = 2.5.dp, modifier = Modifier.padding(28.dp).size(30.dp))
+                shown == null -> SineLoader(SinusColors.primary, Modifier.padding(28.dp).size(30.dp))
                 !shown.ok -> Text(cs.safetyFailed, color = SinusColors.textSecondary, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 20.dp))
                 else -> {
                     Column(
                         Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(SinusColors.radius(16.dp)))
-                            .background(SinusColors.surfaceVariant).padding(vertical = 14.dp),
+                            .background(SinusColors.surfaceVariant).edge(RoundedCornerShape(SinusColors.radius(16.dp))).padding(vertical = 14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         for (row in shown.rows) {
@@ -614,7 +618,7 @@ private fun ManualSafetyEntry(groups: List<String>, name: String, cs: ContactStr
         Text(cs.manualHint(name), color = SinusColors.textSecondary, fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
         Column(
             Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(SinusColors.radius(14.dp)))
-                .background(SinusColors.surfaceVariant).padding(vertical = 8.dp)
+                .background(SinusColors.surfaceVariant).edge(RoundedCornerShape(SinusColors.radius(14.dp))).padding(vertical = 8.dp)
         ) {
             for (r in 0 until 4) Row(Modifier.fillMaxWidth()) {
                 for (c in 0 until 3) {
@@ -631,7 +635,7 @@ private fun ManualSafetyEntry(groups: List<String>, name: String, cs: ContactStr
         Text(cs.manualGroup(index + 1, groups.size), color = SinusColors.textSecondary, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
         Box(
             Modifier.padding(top = 6.dp).width(180.dp).clip(RoundedCornerShape(SinusColors.radius(14.dp)))
-                .background(SinusColors.surfaceVariant).padding(vertical = 10.dp),
+                .background(SinusColors.surfaceVariant).edge(RoundedCornerShape(SinusColors.radius(14.dp))).padding(vertical = 10.dp),
             contentAlignment = Alignment.Center
         ) {
             BasicTextField(
@@ -698,7 +702,7 @@ internal fun MediaDialog(
         }
         Box(Modifier.fillMaxWidth().heightIn(min = 220.dp, max = 480.dp).padding(bottom = 12.dp)) {
             when {
-                items == null -> CircularProgressIndicator(color = SinusColors.primary, strokeWidth = 2.5.dp, modifier = Modifier.align(Alignment.Center).size(30.dp))
+                items == null -> SineLoader(SinusColors.primary, Modifier.align(Alignment.Center).size(30.dp))
                 tab == 0 && media.isEmpty() || tab == 1 && docs.isEmpty() || tab == 2 && links.isEmpty() ->
                     Text(cs.emptyMedia, color = SinusColors.textSecondary, fontSize = 14.sp, modifier = Modifier.align(Alignment.Center))
                 tab == 0 -> LazyVerticalGrid(GridCells.Adaptive(116.dp), Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {

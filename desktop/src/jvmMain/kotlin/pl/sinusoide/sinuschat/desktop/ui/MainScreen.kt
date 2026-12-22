@@ -25,7 +25,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
+import pl.sinusoide.sinuschat.desktop.ui.anim.SineLoader
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -144,7 +144,7 @@ private fun StatusBanner(text: String, searching: Boolean, trailing: @Composable
         horizontalArrangement = Arrangement.Center
     ) {
         if (searching) {
-            CircularProgressIndicator(color = SinusColors.primary, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
+            SineLoader(SinusColors.primary, Modifier.size(14.dp))
             Spacer(Modifier.width(10.dp))
         }
         Text(text, color = SinusColors.text, fontSize = 13.sp)
@@ -185,7 +185,7 @@ private fun LockedPane() {
         verticalArrangement = Arrangement.Center
     ) {
         Box(
-            Modifier.size(72.dp).clip(CircleShape).background(SinusColors.card),
+            Modifier.size(72.dp).clip(CircleShape).background(SinusColors.card).edge(CircleShape),
             contentAlignment = Alignment.Center
         ) {
             SinusIcon("ic_lock", SinusColors.primary, Modifier.size(34.dp))

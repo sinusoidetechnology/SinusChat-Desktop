@@ -8,9 +8,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -71,28 +73,32 @@ internal fun Modifier.themeBar(tint: Color?, bottom: Boolean): Modifier {
 
 internal fun onTint(tint: Color): Color = if (tint.luminance() > 0.55f) Color(0xFF10202C) else Color.White
 
+internal fun themePrint(id: String): ColorFilter? =
+    pl.sinusoide.sinuschat.desktop.ui.Paper.wallpaper(id == ThemeStore.SINUSOIDE || id == ThemeStore.LOVE)
+
 @Composable
 internal fun ChatThemeBackdrop(id: String, image: ImageBitmap, modifier: Modifier = Modifier) {
+    val print = themePrint(id)
     if (id == ThemeStore.CUSTOM && image.width < image.height) {
-        Canvas(modifier.fillMaxSize().blur(28.dp)) { cover(image, 0.55f) }
-        Canvas(modifier.fillMaxSize()) { fit(image) }
+        Canvas(modifier.fillMaxSize().clipToBounds().blur(28.dp)) { cover(image, 0.55f, print) }
+        Canvas(modifier.fillMaxSize().clipToBounds()) { fit(image, print) }
     } else {
-        Canvas(modifier.fillMaxSize()) { cover(image, 1f) }
+        Canvas(modifier.fillMaxSize().clipToBounds()) { cover(image, 1f, print) }
     }
 }
 
-private fun DrawScope.cover(img: ImageBitmap, alpha: Float) {
+private fun DrawScope.cover(img: ImageBitmap, alpha: Float, print: ColorFilter?) {
     val s = maxOf(size.width / img.width, size.height / img.height)
     val w = (img.width * s).roundToInt()
     val h = (img.height * s).roundToInt()
-    drawImage(img, dstOffset = IntOffset(((size.width - w) / 2).roundToInt(), ((size.height - h) / 2).roundToInt()), dstSize = IntSize(w, h), alpha = alpha, filterQuality = FilterQuality.High)
+    drawImage(img, dstOffset = IntOffset(((size.width - w) / 2).roundToInt(), ((size.height - h) / 2).roundToInt()), dstSize = IntSize(w, h), alpha = alpha, colorFilter = print, filterQuality = FilterQuality.High)
 }
 
-private fun DrawScope.fit(img: ImageBitmap) {
+private fun DrawScope.fit(img: ImageBitmap, print: ColorFilter?) {
     val s = minOf(size.width / img.width, size.height / img.height)
     val w = (img.width * s).roundToInt()
     val h = (img.height * s).roundToInt()
-    drawImage(img, dstOffset = IntOffset(((size.width - w) / 2).roundToInt(), ((size.height - h) / 2).roundToInt()), dstSize = IntSize(w, h), filterQuality = FilterQuality.High)
+    drawImage(img, dstOffset = IntOffset(((size.width - w) / 2).roundToInt(), ((size.height - h) / 2).roundToInt()), dstSize = IntSize(w, h), colorFilter = print, filterQuality = FilterQuality.High)
 }
 
 internal class ChatPalette(
@@ -112,7 +118,20 @@ internal val LocalChatPalette = staticCompositionLocalOf<ChatPalette?> { null }
 internal val onMineColor: Color
     @Composable get() = if (LocalChatPalette.current != null) Color.White else SinusColors.onBubbleMine
 
+private val paperPalette = ChatPalette(
+    mine = pl.sinusoide.sinuschat.desktop.ui.Paper.INK,
+    mineTime = Color(0xFFC9C9C9),
+    read = Color.White,
+    other = Color.White,
+    pill = Color.White,
+    pillStroke = pl.sinusoide.sinuschat.desktop.ui.Paper.LINE,
+    pillText = pl.sinusoide.sinuschat.desktop.ui.Paper.INK,
+    dayText = pl.sinusoide.sinuschat.desktop.ui.Paper.INK,
+    dayScrim = Color.White
+)
+
 internal fun chatPalette(id: String, tint: Color?): ChatPalette? {
+    if (pl.sinusoide.sinuschat.desktop.ui.Paper.on) return paperPalette
     if (id == ThemeStore.NONE || tint == null) return null
     val p = SinusColors.palette
     if (p.key == pl.sinusoide.sinuschat.desktop.ui.Themes.FLOW || p.key == pl.sinusoide.sinuschat.desktop.ui.Themes.RETRO) return null

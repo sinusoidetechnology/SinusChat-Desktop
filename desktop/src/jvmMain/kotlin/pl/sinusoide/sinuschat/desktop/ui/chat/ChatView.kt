@@ -2,6 +2,8 @@
 
 package pl.sinusoide.sinuschat.desktop.ui.chat
 
+import pl.sinusoide.sinuschat.desktop.ui.aero.aeroGloss
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
@@ -52,7 +54,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.CircularProgressIndicator
+import pl.sinusoide.sinuschat.desktop.ui.anim.SineLoader
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -75,7 +77,6 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
@@ -127,7 +128,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import pl.sinusoide.sinuschat.desktop.chat.ChatEvent
 import pl.sinusoide.sinuschat.desktop.chat.ChatStore
 import pl.sinusoide.sinuschat.desktop.i18n.LocalChatStrings
@@ -144,6 +147,9 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.sin
+import pl.sinusoide.sinuschat.desktop.ui.lift
+import pl.sinusoide.sinuschat.desktop.ui.edge
+import pl.sinusoide.sinuschat.desktop.ui.Paper
 
 private val flashColor = Color(0x334A90D9)
 
@@ -256,7 +262,7 @@ fun ChatView(store: ChatStore, chat: ChatSummary?, convId: String, focused: Bool
     var area by remember { mutableStateOf(IntSize.Zero) }
     var moreOpen by remember(convId) { mutableStateOf(false) }
     var deleting by remember(convId) { mutableStateOf<List<ChatMessage>?>(null) }
-    var forwarding by remember(convId) { mutableStateOf<List<String>?>(null) }
+    var forwarding by remember(convId) { mutableStateOf<List<ChatMessage>?>(null) }
     var undo by remember(convId) { mutableStateOf<PendingUndo?>(null) }
 
     LaunchedEffect(picker, shownMessages) { picker.retain(byId.keys) }
@@ -270,10 +276,32 @@ fun ChatView(store: ChatStore, chat: ChatSummary?, convId: String, focused: Bool
 
     var viewing by remember(convId) { mutableStateOf<ChatMessage?>(null) }
     var viewOnce by remember(convId) { mutableStateOf<ChatMessage?>(null) }
+    var codePage by remember(convId) { mutableStateOf<CodePage?>(null) }
+    LaunchedEffect(viewing) {
+        val end = viewing?.expiresAt?.takeIf { it > 0L } ?: return@LaunchedEffect
+        delay((end - System.currentTimeMillis()).coerceAtLeast(0L))
+        viewing = null
+    }
     val fs = pl.sinusoide.sinuschat.desktop.i18n.FileStrings.of(s)
     val acts = remember(s) { pl.sinusoide.sinuschat.desktop.i18n.ActionStrings.of(s) }
     var editing by remember(convId) { mutableStateOf<ChatMessage?>(null) }
     var emojiFor by remember(convId) { mutableStateOf<ChatMessage?>(null) }
+    val accountTexts = remember(s) { pl.sinusoide.sinuschat.desktop.i18n.AccountStrings.of(s) }
+    val accountViews = remember(convId) { AccountViews() }
+    val attach = remember(convId) { AttachState() }
+    var account by remember(convId) { mutableStateOf<AccountDraft?>(null) }
+    fun closeAccount() {
+        val old = account ?: return
+        account = null
+        attach.refocus++
+        scope.launch { try { delay(300) } finally { old.wipe() } }
+    }
+    DisposableEffect(convId) { onDispose { account?.wipe() } }
+    val cover by store.cover.collectAsState()
+    LaunchedEffect(cover) {
+        accountViews.hideAll()
+        account?.shown = false
+    }
     var pinsOpen by remember(convId) { mutableStateOf(false) }
     var jumpTarget by remember(convId) { mutableStateOf<String?>(null) }
     var profileOpen by remember(convId) { mutableStateOf(false) }
@@ -282,8 +310,14 @@ fun ChatView(store: ChatStore, chat: ChatSummary?, convId: String, focused: Bool
     val themeCustom by store.themes.custom.collectAsState()
     val themeImage = remember(themeInfo[convId], themeCustom[convId]) { store.themes.image(convId) }
     val themeId = themeInfo[convId]?.id.orEmpty()
-    val themeTintColor = remember(themeId, themeImage) { themeImage?.let { themeTint(themeId, it) } }
+    val themeTintColor = remember(themeId, themeImage, SinusColors.palette) { themeImage?.takeIf { !Paper.on }?.let { themeTint(themeId, it) } }
     val chatPal = remember(themeId, themeTintColor, SinusColors.palette) { chatPalette(themeId, themeTintColor) }
+    val contactTtl by store.ttl.collectAsState()
+    val groupInfos by store.groups.info.collectAsState()
+    val extras = ChatExtras(
+        ttlMs = if (isGroup) groupInfos[convId]?.ttlMs ?: 0L else contactTtl[convId] ?: 0L,
+        refused = chat?.refused == true
+    )
     LaunchedEffect(convId, isGroup) {
         if (!isGroup) return@LaunchedEffect
         while (true) {
@@ -296,7 +330,7 @@ fun ChatView(store: ChatStore, chat: ChatSummary?, convId: String, focused: Bool
     var chatSearch by remember(convId) { mutableStateOf<String?>(null) }
     val cs = remember(s) { pl.sinusoide.sinuschat.desktop.i18n.ContactStrings.of(s) }
     val found = remember(shownMessages, chatSearch) {
-        chatSearch?.trim()?.takeIf { it.isNotEmpty() }?.let { q -> shownMessages.filter { it.text.contains(q, ignoreCase = true) } }
+        chatSearch?.trim()?.takeIf { it.isNotEmpty() }?.let { q -> shownMessages.filter { it.text.contains(q, ignoreCase = true) || it.account != null && accountTexts.title.contains(q, ignoreCase = true) } }
     }
     val pinnedState by store.pinned.collectAsState()
     val loadedPins = remember(shownMessages) { shownMessages.filter { it.pinned }.map { it.id } }
@@ -363,6 +397,7 @@ fun ChatView(store: ChatStore, chat: ChatSummary?, convId: String, focused: Bool
         }
     }
 
+    val openCode = remember(convId) { { page: CodePage -> codePage = page } }
     var dragging by remember { mutableStateOf(false) }
     val dropTarget = remember(convId) {
         object : DragAndDropTarget {
@@ -373,6 +408,11 @@ fun ChatView(store: ChatStore, chat: ChatSummary?, convId: String, focused: Bool
                 dragging = false
                 val files = droppedFiles(event)
                 if (files.isEmpty()) return false
+                account?.let { draft ->
+                    draft.byKey = true
+                    scope.launch { draft.take(files.first().name, withContext(Dispatchers.IO) { AccountDraft.read(files.first()) }) }
+                    return true
+                }
                 if (store.uploads.stage(convId, files).isNotEmpty()) store.emit(ChatEvent.SendFailed(LinkFrame.ERROR_TOO_BIG))
                 return true
             }
@@ -386,8 +426,11 @@ fun ChatView(store: ChatStore, chat: ChatSummary?, convId: String, focused: Bool
         ).onPreviewKeyEvent { e ->
             if (e.type != KeyEventType.KeyDown || e.key != Key.Escape) return@onPreviewKeyEvent false
             when {
+                codePage != null -> codePage = null
                 store.recorder.recording.value -> store.recorder.cancel()
                 editing != null -> editing = null
+                account != null -> closeAccount()
+                attach.open -> attach.open = false
                 emojiFor != null -> emojiFor = null
                 pinsOpen -> pinsOpen = false
                 contactSheet != null -> contactSheet = null
@@ -427,9 +470,9 @@ fun ChatView(store: ChatStore, chat: ChatSummary?, convId: String, focused: Bool
                             deleting = picked.takeIf { it.isNotEmpty() }
                         },
                         onForward = {
-                            val texts = picked.filter { it.kind == ChatMessage.KIND_TEXT && !it.viewOnce && it.text.isNotBlank() }.map { it.text }
+                            val items = picked.filter(store::canForward)
                             picker.clear()
-                            if (texts.isEmpty()) store.emit(ChatEvent.Info(s.forwardNothing)) else forwarding = texts
+                            if (items.isEmpty()) store.emit(ChatEvent.Info(s.forwardNothing)) else forwarding = items
                         },
                         onMore = {
                             picker.reactFor = null
@@ -460,7 +503,12 @@ fun ChatView(store: ChatStore, chat: ChatSummary?, convId: String, focused: Bool
             ) {
                 val typingName = typing[convId]
                 themeImage?.let { ChatThemeBackdrop(themeId, it, Modifier.matchParentSize()) }
-                androidx.compose.runtime.CompositionLocalProvider(LocalChatPalette provides chatPal) {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    LocalChatPalette provides chatPal,
+                    LocalChatExtras provides extras,
+                    LocalAccountViews provides accountViews,
+                    LocalCodeOpener provides openCode
+                ) {
                     MessageList(
                         store, found ?: shownMessages, isGroup, peerColors, hasMore, loadingOlder, locale, typingName != null, picker,
                         store::loadOlder, { replyTo = it }, { if (it.viewOnce) viewOnce = it else viewing = it },
@@ -556,12 +604,26 @@ fun ChatView(store: ChatStore, chat: ChatSummary?, convId: String, focused: Bool
                 ) {
                     lastMore?.let { MoreMenu(it) { moreOpen = false } }
                 }
+                Reveal(
+                    visible = attach.open,
+                    modifier = Modifier.matchParentSize(),
+                    enter = fadeIn(tween(1)),
+                    exit = fadeOut(tween(150))
+                ) {
+                    MoreMenu(
+                        listOf(
+                            MenuItem("ic_document", accountTexts.file) { attach.pickFiles() },
+                            MenuItem("ic_key", accountTexts.title) { if (store.canSendAccounts()) account = AccountDraft() }
+                        ),
+                        fromBottom = true
+                    ) { attach.open = false }
+                }
             }
             androidx.compose.runtime.CompositionLocalProvider(LocalChatTint provides themeTintColor) {
-                Composer(store, convId, isGroup, replyTo) { replyTo = null }
+                Composer(store, convId, isGroup, replyTo, attach) { replyTo = null }
             }
         }
-        AnimatedVisibility(visible = dragging, enter = fadeIn(tween(150)), exit = fadeOut(tween(150))) { DropHint() }
+        AnimatedVisibility(visible = dragging && account == null, enter = fadeIn(tween(150)), exit = fadeOut(tween(150))) { DropHint() }
 
         val trSend by store.trSend.collectAsState()
         val sendOffer = trSend?.takeIf { it.conv == convId }
@@ -643,9 +705,24 @@ fun ChatView(store: ChatStore, chat: ChatSummary?, convId: String, focused: Bool
                 Scrim { forwarding = null }
                 if (lastForwarding != null) {
                     ForwardDialog(store, onDismiss = { forwarding = null }) { target, name ->
-                        val texts = forwarding ?: lastForwarding
+                        val items = forwarding ?: lastForwarding
                         forwarding = null
-                        if (store.forward(target.id, texts)) store.emit(ChatEvent.Info(s.forwardSentTo(name)))
+                        if (store.forward(target.id, items)) store.emit(ChatEvent.Info(s.forwardSentTo(name)))
+                    }
+                }
+            }
+        }
+
+        val lastAccount = rememberLast(account)
+        Reveal(visible = account != null, modifier = Modifier.matchParentSize(), enter = fadeIn(tween(200)), exit = fadeOut(tween(160))) {
+            Box(Modifier.fillMaxSize()) {
+                Scrim { if (account?.empty == true) closeAccount() }
+                lastAccount?.let { draft ->
+                    AccountDialog(draft, ::closeAccount) { card ->
+                        if (store.sendAccount(convId, card, replyTo?.id)) {
+                            replyTo = null
+                            closeAccount()
+                        }
                     }
                 }
             }
@@ -699,6 +776,10 @@ fun ChatView(store: ChatStore, chat: ChatSummary?, convId: String, focused: Bool
             }
         }
         viewOnce?.let { ViewOnceViewer(store, it) { viewOnce = null } }
+        val shownPage = rememberLast(codePage)
+        AnimatedVisibility(visible = codePage != null, enter = Anim.dialogIn, exit = Anim.dialogOut) {
+            shownPage?.let { CodeViewer(store, it) { codePage = null } }
+        }
     }
 }
 
@@ -994,7 +1075,7 @@ private fun MessageList(
             }
             if (loadingOlder) item(key = "loading") {
                 Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = SinusColors.primary, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+                    SineLoader(SinusColors.primary, Modifier.size(22.dp))
                 }
             }
         }
@@ -1010,7 +1091,7 @@ private fun MessageList(
         ) {
             Box {
                 Box(
-                    Modifier.padding(top = 6.dp).size(44.dp).shadow(4.dp, CircleShape).clip(CircleShape).background(SinusColors.card)
+                    Modifier.padding(top = 6.dp).size(44.dp).lift(4.dp, CircleShape).clip(CircleShape).background(SinusColors.card).edge(CircleShape)
                         .clickable { scope.launch { state.animateScrollToItem(0) } }
                         .pointerHoverIcon(PointerIcon.Hand),
                     contentAlignment = Alignment.Center
@@ -1083,6 +1164,7 @@ private fun systemIcon(type: String): String = when (type) {
     "call_declined" -> "ic_call_end"
     "key_change", "sys_key_change" -> "ic_key"
     "sys_disappearing_change" -> "ic_clock"
+    "sys_theme_change" -> "ic_palette"
     else -> "ic_info"
 }
 
@@ -1175,7 +1257,14 @@ private fun MessageRow(
                 ReplyQuote(quoteText(m, byId, s), maxWidth) { onJump(replyId) }
             }
             Bubble(store, m, row, senderName, senderHex, maxWidth, onOpenImage)
-            if (m.reactions.isNotEmpty()) Reactions(m.reactions.values.toList())
+            if (m.reactions.isNotEmpty()) Reactions(store, m)
+            if (notDelivered(m)) {
+                Text(
+                    remember(s) { pl.sinusoide.sinuschat.desktop.i18n.DetailStrings.of(s) }.notDelivered,
+                    color = SinusColors.ink(Color(0xFFE65100)), fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 2.dp)
+                )
+            }
         }
         if (!m.mine) ReplyHint(hovered && !selecting, Modifier.align(Alignment.CenterVertically)) { onReply(m) }
     }
@@ -1206,14 +1295,15 @@ private fun Bubble(
     Column(
         Modifier
             .widthIn(max = maxWidth)
-            .shadow(1.dp, shape)
+            .lift(1.dp, shape)
             .clip(shape)
             .background(LocalChatPalette.current.let { pal -> if (m.mine) pal?.mine ?: SinusColors.bubbleMine else pal?.other ?: SinusColors.bubbleOther })
+            .then(if (pl.sinusoide.sinuschat.desktop.ui.aero.Aero.on) Modifier.aeroGloss(shape, m.mine) else if (m.mine) Modifier else Modifier.edge(shape))
             .padding(top = 6.dp, bottom = 6.dp)
     ) {
         if (row.showName) {
             Text(
-                senderName, color = ChatFormat.color(senderHex), fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                senderName, color = SinusColors.ink(ChatFormat.color(senderHex)), fontSize = 13.sp, fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 3.dp)
             )
@@ -1232,7 +1322,12 @@ private fun Bubble(
             else -> trShown
         }
         val caption = body.takeIf { it.isNotEmpty() && m.kind != ChatMessage.KIND_LOCATION && !m.viewOnce }
-        if (caption != null) {
+        val snippets = if (caption != null && m.kind == ChatMessage.KIND_TEXT && trShown == null) rememberSnippets(m, caption) else null
+        if (caption != null && snippets != null) {
+            SnippetList(store, snippets, (maxWidth - 6.dp).coerceAtMost(440.dp)) { text ->
+                MessageText(text, m.mine, Modifier.padding(horizontal = 9.dp))
+            }
+        } else if (caption != null) {
             MessageText(
                 caption, m.mine,
                 Modifier.padding(horizontal = 12.dp).then(if (media) Modifier.widthIn(max = 246.dp) else Modifier)
@@ -1282,8 +1377,8 @@ private fun TimeRow(m: ChatMessage, modifier: Modifier) {
     val color = if (m.mine) LocalChatPalette.current?.mineTime ?: SinusColors.palette.timeMine else SinusColors.palette.timeOther
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         if ((m.expiresAt ?: 0L) > 0L) {
-            SinusIcon("ic_timer", color, Modifier.size(13.dp))
-            Spacer(Modifier.width(4.dp))
+            ExpiryTimer(m.expiresAt ?: 0L, m.at, color)
+            Spacer(Modifier.width(7.dp))
         }
         if (m.trShown != null && m.kind == ChatMessage.KIND_TEXT) {
             SinusIcon("ic_translate", color, Modifier.size(12.dp))
@@ -1296,22 +1391,36 @@ private fun TimeRow(m: ChatMessage, modifier: Modifier) {
         Text(ChatFormat.time(m.at), color = color, fontSize = 11.sp)
         if (m.mine) {
             Spacer(Modifier.width(4.dp))
-            StatusIcon(m.status, 16.dp)
+            StatusIcon(m.status, 16.dp, notDelivered(m))
         }
     }
 }
 
 @Composable
-fun StatusIcon(status: String, size: Dp) {
-    val (icon, tint) = when (status) {
+private fun notDelivered(m: ChatMessage): Boolean =
+    m.mine && m.status == ChatMessage.STATUS_PENDING && LocalChatExtras.current.refused
+
+@Composable
+fun StatusIcon(status: String, size: Dp, refused: Boolean = false) {
+    val chat = LocalChatStrings.current
+    val ds = remember(chat) { pl.sinusoide.sinuschat.desktop.i18n.DetailStrings.of(chat) }
+    val label = when {
+        refused -> ds.notDelivered
+        status == ChatMessage.STATUS_READ -> ds.statusRead
+        status == ChatMessage.STATUS_DELIVERED -> ds.statusDelivered
+        status == ChatMessage.STATUS_SENT -> ds.statusSent
+        status == ChatMessage.STATUS_FAILED || status == "undelivered" -> ds.statusFailed
+        else -> ds.statusPending
+    }
+    val (icon, tint) = when (if (refused) ChatMessage.STATUS_FAILED else status) {
         "pending", "uploading" -> "ic_clock" to Color(0x80FFFFFF)
-        "failed" -> "ic_close" to Color(0xFFE65100)
-        "undelivered" -> "ic_close" to Color(0xFFE5484D)
+        "failed" -> "ic_close" to if (Paper.on) Color.White else Color(0xFFE65100)
+        "undelivered" -> "ic_close" to if (Paper.on) Color.White else Color(0xFFE5484D)
         ChatMessage.STATUS_DELIVERED -> "ic_check_double" to Color(0xFFAAAAAA)
         ChatMessage.STATUS_READ -> "ic_check_double" to (LocalChatPalette.current?.read ?: SinusColors.primary)
         else -> "ic_check" to Color(0xFFAAAAAA)
     }
-    SinusIcon(icon, tint, Modifier.size(size))
+    HoverTip(tip = { TipText(label) }) { SinusIcon(icon, tint, Modifier.size(size), label) }
 }
 
 @Composable
@@ -1339,6 +1448,7 @@ private fun ReplyHint(visible: Boolean, modifier: Modifier, onClick: () -> Unit)
 private fun ReplyQuote(text: String, maxWidth: Dp, onClick: () -> Unit) {
     Row(
         Modifier.padding(bottom = 2.dp).widthIn(max = maxWidth).height(IntrinsicSize.Min)
+            .clip(RoundedCornerShape(if (Paper.on) 6.dp else 0.dp))
             .background(SinusColors.surfaceVariant)
             .clickable(onClick = onClick).pointerHoverIcon(PointerIcon.Hand)
             .padding(end = 10.dp, top = 6.dp, bottom = 6.dp)
@@ -1353,17 +1463,22 @@ private fun ReplyQuote(text: String, maxWidth: Dp, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Reactions(values: List<String>) {
-    val grouped = values.groupingBy { it }.eachCount()
+private fun Reactions(store: ChatStore, m: ChatMessage) {
+    val grouped = m.reactions.entries.groupBy({ it.value }, { it.key })
     val shape = RoundedCornerShape(12.dp)
+    val s = LocalChatStrings.current
     Row(Modifier.padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        for ((emoji, count) in grouped) {
-            Text(
-                if (count > 1) "$emoji $count" else emoji,
-                color = SinusColors.textPrimary, fontSize = 14.sp,
-                modifier = Modifier.clip(shape).background(SinusColors.palette.overlay).border(1.dp, SinusColors.palette.overlayStroke, shape)
-                    .padding(horizontal = 5.dp, vertical = 1.dp)
-            )
+        for ((emoji, people) in grouped) {
+            HoverTip(tip = { ReactorsTip(people.map { emoji to (store.personName(m.conv, it) ?: if (store.isMe(m.conv, it)) s.you else s.member) }) }) {
+                Text(
+                    if (people.size > 1) "$emoji ${people.size}" else emoji,
+                    color = SinusColors.textPrimary, fontSize = 14.sp,
+                    modifier = Modifier.clip(shape).background(if (Paper.on) Color.White else SinusColors.palette.overlay)
+                        .border(1.dp, SinusColors.palette.overlayStroke, shape)
+                        .clickable { if (store.canChange(m)) store.react(m, emoji) }.pointerHoverIcon(PointerIcon.Hand)
+                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                )
+            }
         }
     }
 }
@@ -1378,7 +1493,8 @@ private fun TypingBubble(name: String?, modifier: Modifier) {
         animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing))
     )
     Row(
-        modifier.shadow(6.dp, shape).clip(shape).background(if (SinusColors.palette.dark) Color(0xFF2C2C2E) else Color(0xFFE0E0E0))
+        modifier.lift(6.dp, shape).clip(shape)
+            .background(if (SinusColors.palette.dark) Color(0xFF2C2C2E) else if (Paper.on) Color.White else Color(0xFFE0E0E0)).edge(shape)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1386,7 +1502,7 @@ private fun TypingBubble(name: String?, modifier: Modifier) {
             LetterAvatar(name, AvatarColors.forHash(name), 22.dp)
             Spacer(Modifier.width(8.dp))
         }
-        val waveColor = if (SinusColors.palette.dark) Color(0xFF8BBFED) else Color(0xFF5288C1)
+        val waveColor = if (SinusColors.palette.dark) Color(0xFF8BBFED) else SinusColors.ink(Color(0xFF5288C1))
         Canvas(Modifier.width(72.dp).height(26.dp)) {
             val w = size.width
             val cy = size.height / 2f
@@ -1404,21 +1520,27 @@ private fun TypingBubble(name: String?, modifier: Modifier) {
 }
 
 @Composable
-private fun Composer(store: ChatStore, convId: String, isGroup: Boolean, replyTo: ChatMessage?, onCancelReply: () -> Unit) {
+private fun Composer(store: ChatStore, convId: String, isGroup: Boolean, replyTo: ChatMessage?, attach: AttachState, onCancelReply: () -> Unit) {
     val s = LocalChatStrings.current
     val ms = pl.sinusoide.sinuschat.desktop.i18n.LocalMediaStrings.current
-    var value by remember(convId) { mutableStateOf(TextFieldValue("")) }
+    var value by remember(convId) {
+        val draft = store.drafts.value[convId].orEmpty()
+        mutableStateOf(TextFieldValue(draft, TextRange(draft.length)))
+    }
+    LaunchedEffect(convId) { androidx.compose.runtime.snapshotFlow { value.text }.collect { store.saveDraft(convId, it) } }
+    DisposableEffect(convId) { onDispose { store.saveDraft(convId, value.text) } }
     LaunchedEffect(convId) {
         store.restoreDraft.collect { (c, text) -> if (c == convId) value = TextFieldValue(text, TextRange(text.length)) }
     }
     val focus = remember { FocusRequester() }
     val staged by store.uploads.staged.collectAsState()
     val hasFiles = staged[convId].orEmpty().isNotEmpty()
-    LaunchedEffect(convId, replyTo) { runCatching { focus.requestFocus() } }
+    LaunchedEffect(convId, replyTo, attach.refocus) { runCatching { focus.requestFocus() } }
     val vs = remember(s) { pl.sinusoide.sinuschat.desktop.i18n.VoiceStrings.of(s) }
     val recording by store.recorder.recording.collectAsState()
     val voiceSending by store.voiceSending.collectAsState()
     var locked by remember(convId) { mutableStateOf(false) }
+    var trackerBusy by remember(convId) { mutableStateOf(false) }
     val voiceMode = value.text.isBlank() && !hasFiles
     val scope = rememberCoroutineScope()
 
@@ -1446,11 +1568,41 @@ private fun Composer(store: ChatStore, convId: String, isGroup: Boolean, replyTo
         }
     }
 
-    fun submit() {
-        if (value.text.isBlank() && !hasFiles) return
-        if (store.send(value.text, replyTo?.id)) {
+    fun submitText(text: String) {
+        if (store.send(text, replyTo?.id)) {
             value = TextFieldValue("")
             onCancelReply()
+        }
+    }
+
+    fun submit() {
+        if (value.text.isBlank() && !hasFiles) return
+        val original = value.text
+        if (!store.linkCleanerOn || pl.sinusoide.sinuschat.link.LinkTrackers.urls(original).isEmpty()) {
+            submitText(original)
+            return
+        }
+        if (trackerBusy) return
+        trackerBusy = true
+        scope.launch {
+            val cleaned = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                pl.sinusoide.sinuschat.desktop.chat.LinkCleanup.clean(original)
+            }
+            trackerBusy = false
+            if (value.text != original) return@launch
+            when {
+                cleaned == original -> submitText(original)
+                store.linkCleanerRemember -> submitText(cleaned)
+                else -> pl.sinusoide.sinuschat.desktop.security.SafeEngine.askTracker(
+                    onYes = { if (value.text == original) submitText(cleaned) },
+                    onRemember = {
+                        store.rememberLinkCleaner()
+                        if (value.text == original) submitText(cleaned)
+                    },
+                    onNo = { if (value.text == original) submitText(original) },
+                    onCancel = {}
+                )
+            }
         }
     }
 
@@ -1459,6 +1611,9 @@ private fun Composer(store: ChatStore, convId: String, isGroup: Boolean, replyTo
         if (store.uploads.stage(convId, files).isNotEmpty()) store.emit(ChatEvent.SendFailed(LinkFrame.ERROR_TOO_BIG))
         runCatching { focus.requestFocus() }
     }
+
+    androidx.compose.runtime.SideEffect { attach.pickFiles = { stageFiles(MediaActions.chooseOpen(ms.attach)) } }
+    val closeMenu = Modifier.onPointerEvent(PointerEventType.Press, PointerEventPass.Initial) { attach.open = false }
 
     val tint = LocalChatTint.current
     Column(Modifier.fillMaxWidth().themeBar(tint, true)) {
@@ -1488,7 +1643,7 @@ private fun Composer(store: ChatStore, convId: String, isGroup: Boolean, replyTo
                 Modifier.fillMaxWidth().padding(start = 18.dp, end = 16.dp, top = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                CircularProgressIndicator(color = SinusColors.primary, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
+                SineLoader(SinusColors.primary, Modifier.size(14.dp))
                 Spacer(Modifier.width(10.dp))
                 Text(vs.sending, color = SinusColors.textSecondary, fontSize = 12.5.sp)
             }
@@ -1507,25 +1662,30 @@ private fun Composer(store: ChatStore, convId: String, isGroup: Boolean, replyTo
             } else {
                 Box(
                     Modifier.size(44.dp).clip(CircleShape)
-                        .clickable { stageFiles(MediaActions.chooseOpen(ms.attach)) }
+                        .clickable { attach.open = !attach.open }
                         .pointerHoverIcon(PointerIcon.Hand),
                     contentAlignment = Alignment.Center
                 ) {
-                    SinusIcon("ic_attach", SinusColors.textSecondary, Modifier.size(22.dp), ms.attach)
+                    SinusIcon("ic_attach", if (attach.open) SinusColors.primary else SinusColors.textSecondary, Modifier.size(22.dp), ms.attach)
                 }
             }
             Spacer(Modifier.width(6.dp))
-            val inputShape = RoundedCornerShape(22.dp)
+            val aeroInput = pl.sinusoide.sinuschat.desktop.ui.aero.Aero.on
+            val inputShape = RoundedCornerShape(if (aeroInput) 3.dp else 22.dp)
             if (recording) RecordingStrip(store, locked, vs, Modifier.weight(1f)) else Box(
-                Modifier.weight(1f).heightIn(min = 44.dp).clip(inputShape).background(SinusColors.surfaceVariant)
-                    .border(1.dp, SinusColors.border, inputShape)
+                Modifier.weight(1f).then(closeMenu).heightIn(min = 44.dp).clip(inputShape)
+                    .then(
+                        if (aeroInput) Modifier.background(Brush.verticalGradient(0f to Color(0xFFF4F7FB), 0.12f to Color.White, 1f to Color.White))
+                            .border(1.dp, Brush.verticalGradient(0f to Color(0xFF7A8796), 0.2f to Color(0xFFABADB3), 1f to Color(0xFFE3E9EF)), inputShape)
+                        else Modifier.background(SinusColors.surfaceVariant).border(1.dp, SinusColors.border, inputShape)
+                    )
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
                 if (value.text.isEmpty()) {
                     Text(
                         if (hasFiles) ms.captionHint else if (isGroup) s.inputGroupHint else s.inputHint,
-                        color = SinusColors.textMuted, fontSize = 16.sp, maxLines = 1
+                        color = if (aeroInput) Color(0xFF6D6D6D) else SinusColors.textMuted, fontSize = 16.sp, maxLines = 1
                     )
                 }
                 BasicTextField(
@@ -1534,8 +1694,8 @@ private fun Composer(store: ChatStore, convId: String, isGroup: Boolean, replyTo
                         value = it
                         store.onComposerChanged(it.text)
                     },
-                    textStyle = TextStyle(color = SinusColors.textPrimary, fontSize = 16.sp, lineHeight = 22.sp),
-                    cursorBrush = SolidColor(SinusColors.primary),
+                    textStyle = TextStyle(color = if (aeroInput) Color.Black else SinusColors.textPrimary, fontSize = 16.sp, lineHeight = 22.sp),
+                    cursorBrush = SolidColor(if (aeroInput) Color.Black else SinusColors.primary),
                     maxLines = 6,
                     modifier = Modifier.fillMaxWidth().focusRequester(focus).onPreviewKeyEvent { e ->
                         if (e.type == KeyEventType.KeyDown && e.key == Key.V && (e.isCtrlPressed || e.isMetaPressed)) {
@@ -1561,9 +1721,19 @@ private fun Composer(store: ChatStore, convId: String, isGroup: Boolean, replyTo
             val currentVoiceMode by androidx.compose.runtime.rememberUpdatedState(voiceMode)
             val currentSubmit by androidx.compose.runtime.rememberUpdatedState({ submit() })
             val currentFinish by androidx.compose.runtime.rememberUpdatedState({ send: Boolean -> finishVoice(send) })
+            val orbHover = remember { MutableInteractionSource() }
+            val orbHovered by orbHover.collectIsHoveredAsState()
             Box(
-                Modifier.size(44.dp).shadow(2.dp, CircleShape).clip(CircleShape)
-                    .background(if (recording) SinusColors.danger else tint ?: SinusColors.primary)
+                Modifier.size(44.dp).then(closeMenu)
+                    .then(
+                        if (aeroInput) Modifier.hoverable(orbHover).drawBehind {
+                            with(pl.sinusoide.sinuschat.desktop.ui.aero.AeroKitDraw) {
+                                orb(if (recording) Color(0xFFD8381A) else tint ?: Color(0xFF2C8BE0), false, orbHovered)
+                            }
+                        }
+                        else Modifier.lift(2.dp, CircleShape).clip(CircleShape)
+                            .background(if (recording) SinusColors.danger else tint ?: SinusColors.primary)
+                    )
                     .pointerInput(convId) {
                         detectTapGestures(onPress = {
                             when {
@@ -1592,7 +1762,8 @@ private fun Composer(store: ChatStore, convId: String, isGroup: Boolean, replyTo
                 Crossfade(targetState = showMic, animationSpec = tween(140)) { mic ->
                     Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
                         val iconColor = if (recording || tint == null) Color.White else onTint(tint)
-                        if (mic) SinusIcon("ic_mic", iconColor, Modifier.size(22.dp), vs.hint)
+                        if (aeroInput) pl.sinusoide.sinuschat.desktop.ui.aero.AeroIcon(if (mic) "ic_mic" else "ic_send", Color.White, Modifier.size(22.dp), if (mic) vs.hint else s.send)
+                        else if (mic) SinusIcon("ic_mic", iconColor, Modifier.size(22.dp), vs.hint)
                         else SinusIcon("ic_send", iconColor, Modifier.size(22.dp), s.send)
                     }
                 }

@@ -30,7 +30,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -49,6 +48,7 @@ import pl.sinusoide.sinuschat.desktop.ui.SinusColors
 import pl.sinusoide.sinuschat.desktop.ui.icons.SinusIcon
 import pl.sinusoide.sinuschat.link.LinkFrame
 import java.io.File
+import pl.sinusoide.sinuschat.desktop.ui.lift
 
 @Composable
 internal fun ChatThemeDialog(store: ChatStore, convId: String, otherName: String, cs: ContactStrings, onDismiss: () -> Unit) {
@@ -112,10 +112,10 @@ internal fun ChatThemeDialog(store: ChatStore, convId: String, otherName: String
             ThemeTile(ts.none, null, current == ThemeStore.NONE) { choose(ThemeStore.NONE, null) }
             for (id in ThemeStore.BUILT_IN) {
                 val label = ts.label(id) + if (info?.outgoing == id) "\n" + ts.waiting else ""
-                ThemeTile(label, ThemeStore.builtInImage(id), current == id) { choose(id, null) }
+                ThemeTile(label, ThemeStore.builtInImage(id), current == id, print = themePrint(id)) { choose(id, null) }
             }
             val mine = if (current == ThemeStore.CUSTOM) custom[convId]?.second else null
-            ThemeTile(ts.custom, mine, current == ThemeStore.CUSTOM, plus = mine == null) {
+            ThemeTile(ts.custom, mine, current == ThemeStore.CUSTOM, plus = mine == null, print = themePrint(ThemeStore.CUSTOM)) {
                 val file = MediaActions.chooseOpen(ts.chooseImage).firstOrNull() ?: return@ThemeTile
                 choose(ThemeStore.CUSTOM, file)
             }
@@ -138,7 +138,7 @@ private fun ScopeButton(label: String, primary: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ThemeTile(label: String, image: ImageBitmap?, selected: Boolean, plus: Boolean = false, onClick: () -> Unit) {
+private fun ThemeTile(label: String, image: ImageBitmap?, selected: Boolean, plus: Boolean = false, print: androidx.compose.ui.graphics.ColorFilter? = null, onClick: () -> Unit) {
     val shape = RoundedCornerShape(SinusColors.radius(14.dp))
     Column(
         Modifier.width(96.dp).clip(RoundedCornerShape(SinusColors.radius(16.dp))).clickable(onClick = onClick)
@@ -150,7 +150,7 @@ private fun ThemeTile(label: String, image: ImageBitmap?, selected: Boolean, plu
                 .border(if (selected) 2.5.dp else 1.dp, if (selected) SinusColors.primary else SinusColors.textMuted.copy(alpha = 0.5f), shape),
             contentAlignment = Alignment.Center
         ) {
-            if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.High)
+            if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, colorFilter = print, filterQuality = androidx.compose.ui.graphics.FilterQuality.High)
             else if (plus) SinusIcon("ic_image", SinusColors.textSecondary, Modifier.size(28.dp))
         }
         Text(
@@ -165,7 +165,7 @@ private fun ThemeTile(label: String, image: ImageBitmap?, selected: Boolean, plu
 internal fun ThemeRequestCard(store: ChatStore, convId: String, otherName: String, theme: String, ts: ChatThemeStrings, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(SinusColors.radius(16.dp))
     Column(
-        modifier.widthIn(max = 460.dp).fillMaxWidth().shadow(6.dp, shape).clip(shape).background(SinusColors.surface)
+        modifier.widthIn(max = 460.dp).fillMaxWidth().lift(6.dp, shape).clip(shape).background(SinusColors.surface)
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

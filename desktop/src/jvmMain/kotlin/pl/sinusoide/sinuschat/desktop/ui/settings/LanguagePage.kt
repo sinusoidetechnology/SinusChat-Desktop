@@ -30,7 +30,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -56,6 +55,8 @@ import pl.sinusoide.sinuschat.desktop.ui.icons.SinusIcon
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import pl.sinusoide.sinuschat.desktop.ui.lift
+import pl.sinusoide.sinuschat.desktop.ui.edge
 
 private fun DrawScope.star(cx: Float, cy: Float, r: Float, color: Color, rotation: Float = -PI.toFloat() / 2f) {
     val p = Path()
@@ -127,7 +128,7 @@ internal fun Flag(code: String, modifier: Modifier) {
 @Composable
 private fun FlagBubble(code: String, size: Dp, background: Color) {
     Box(Modifier.size(size).clip(CircleShape).background(background), contentAlignment = Alignment.Center) {
-        Flag(code, Modifier.size(size * 0.56f, size * 0.38f).shadow(1.dp, RoundedCornerShape(3.dp)))
+        Flag(code, Modifier.size(size * 0.56f, size * 0.38f).lift(1.dp, RoundedCornerShape(3.dp)))
     }
 }
 
@@ -153,7 +154,7 @@ internal fun LanguagePage(link: PhoneLink, onOverlay: ((@Composable () -> Unit)?
     val followsSystem = chosen == null || AppLanguage.fromCode(chosen) == null
     Spacer(Modifier.height(8.dp))
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(SinusColors.radius(20.dp))).background(SinusColors.card)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(SinusColors.radius(20.dp))).background(SinusColors.card).edge(RoundedCornerShape(SinusColors.radius(20.dp)))
             .padding(horizontal = 20.dp, vertical = 22.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -225,7 +226,7 @@ private fun ConfirmLanguage(from: AppLanguage, to: AppLanguage, link: PhoneLink,
         contentAlignment = Alignment.Center
     ) {
         Column(
-            Modifier.padding(24.dp).widthIn(max = 420.dp).fillMaxWidth().dialogIn().shadow(16.dp, shape).clip(shape)
+            Modifier.padding(24.dp).widthIn(max = 420.dp).fillMaxWidth().dialogIn().lift(16.dp, shape).clip(shape)
                 .background(SinusColors.card).border(1.dp, SinusColors.border, shape)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                 .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 18.dp),

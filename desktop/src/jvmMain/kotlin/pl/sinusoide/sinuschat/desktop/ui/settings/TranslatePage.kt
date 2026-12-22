@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
+import pl.sinusoide.sinuschat.desktop.ui.anim.SineLoader
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -40,8 +40,9 @@ import pl.sinusoide.sinuschat.desktop.ui.SinusColors
 import pl.sinusoide.sinuschat.desktop.ui.chat.langName
 import pl.sinusoide.sinuschat.desktop.ui.icons.SinusIcon
 import pl.sinusoide.sinuschat.link.LinkFrame
+import pl.sinusoide.sinuschat.desktop.ui.edge
 
-private val mint = Color(0xFF2FA88F)
+private val mint: Color get() = SinusColors.ink(Color(0xFF2FA88F))
 
 @Composable
 internal fun TranslatePage(link: PhoneLink, store: ChatStore, onToast: (String) -> Unit) {
@@ -56,7 +57,7 @@ internal fun TranslatePage(link: PhoneLink, store: ChatStore, onToast: (String) 
 
     Spacer(Modifier.height(8.dp))
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(SinusColors.radius(20.dp))).background(SinusColors.card)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(SinusColors.radius(20.dp))).background(SinusColors.card).edge(RoundedCornerShape(SinusColors.radius(20.dp)))
             .padding(horizontal = 20.dp, vertical = 22.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -79,7 +80,7 @@ internal fun TranslatePage(link: PhoneLink, store: ChatStore, onToast: (String) 
     val i = info
     if (i == null) {
         Column(Modifier.fillMaxWidth().padding(top = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (connected) CircularProgressIndicator(color = SinusColors.primary, strokeWidth = 2.5.dp, modifier = Modifier.size(28.dp))
+            if (connected) SineLoader(SinusColors.primary, Modifier.size(28.dp))
             Text(
                 if (connected) ts.waiting else pl.sinusoide.sinuschat.desktop.i18n.HandoffStrings.of(chat).offline,
                 color = SinusColors.textSecondary, fontSize = 13.5.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 10.dp)

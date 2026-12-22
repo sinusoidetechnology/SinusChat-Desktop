@@ -2,6 +2,7 @@
 
 package pl.sinusoide.sinuschat.desktop.ui.chat
 
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -69,6 +70,7 @@ import pl.sinusoide.sinuschat.desktop.ui.anim.Anim
 import pl.sinusoide.sinuschat.desktop.ui.anim.rememberLast
 import pl.sinusoide.sinuschat.desktop.ui.anim.riseIn
 import pl.sinusoide.sinuschat.desktop.ui.icons.SinusIcon
+import pl.sinusoide.sinuschat.link.ChatMessage
 import pl.sinusoide.sinuschat.link.ChatSummary
 import java.util.Locale
 
@@ -223,8 +225,10 @@ private fun ChatRow(
     val hover = remember { MutableInteractionSource() }
     val hovered by hover.collectIsHoveredAsState()
     val title = chat.title.ifBlank { if (chat.isGroup) s.group else s.contact }
+    val aero = pl.sinusoide.sinuschat.desktop.ui.aero.Aero.on
     val bg by animateColorAsState(
         when {
+            aero -> SinusColors.surface
             selected -> SinusColors.bubbleMine
             hovered -> SinusColors.surfaceHigh
             else -> SinusColors.surface
@@ -234,6 +238,9 @@ private fun ChatRow(
     val unread = chat.unread > 0
     val strong = unread && !chat.muted
     val preview = if (hidePreviews) s.previewLocked else ChatFormat.listPreview(chat.lastKind, chat.lastText, s)
+    val drafts by store.drafts.collectAsState()
+    val draft = drafts[chat.id]?.takeIf { !unread && !selected && !hidePreviews }
+    val ds = remember(s) { pl.sinusoide.sinuschat.desktop.i18n.DetailStrings.of(s) }
     Row(
         modifier
             .fillMaxWidth()
@@ -248,6 +255,9 @@ private fun ChatRow(
             }
             .clip(RoundedCornerShape(SinusColors.radius(12.dp)))
             .background(bg)
+            .then(if (aero) Modifier.drawBehind {
+                with(pl.sinusoide.sinuschat.desktop.ui.aero.AeroKitDraw) { highlight(selected, hovered, SinusColors.radius(12.dp).toPx()) }
+            } else Modifier)
             .clickable(interactionSource = hover, indication = null, onClick = onClick)
             .pointerHoverIcon(PointerIcon.Hand)
             .padding(start = 8.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
@@ -290,12 +300,23 @@ private fun ChatRow(
             }
             Spacer(Modifier.height(3.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (hidePreviews) {
-                    SinusIcon("ic_lock", if (selected) SinusColors.onBubbleMine.copy(alpha = 0.75f) else SinusColors.textMuted, Modifier.size(12.dp))
+                val mark = when {
+                    hidePreviews -> "ic_lock"
+                    draft == null && chat.lastKind == ChatMessage.KIND_VANISHED -> "ic_clock"
+                    else -> null
+                }
+                if (mark != null) {
+                    SinusIcon(mark, if (selected) SinusColors.onBubbleMine.copy(alpha = 0.75f) else SinusColors.textMuted, Modifier.size(12.dp))
                     Spacer(Modifier.width(5.dp))
                 }
                 Text(
-                    preview,
+                    if (draft == null) androidx.compose.ui.text.AnnotatedString(preview)
+                    else androidx.compose.ui.text.buildAnnotatedString {
+                        append(ds.draft)
+                        addStyle(androidx.compose.ui.text.SpanStyle(color = SinusColors.danger), 0, ds.draft.length)
+                        append(" ")
+                        append(draft.take(200).replace('\n', ' '))
+                    },
                     color = when {
                         selected -> SinusColors.onBubbleMine.copy(alpha = 0.8f)
                         strong -> SinusColors.textPrimary

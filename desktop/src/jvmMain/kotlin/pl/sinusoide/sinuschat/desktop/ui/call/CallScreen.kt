@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -134,7 +135,7 @@ private fun peerColor(store: ChatStore, conv: String): String? {
 }
 
 @Composable
-private fun IncomingCard(store: ChatStore, c: CallManager.CallUi, s: CallStrings) {
+internal fun IncomingCard(store: ChatStore, c: CallManager.CallUi, s: CallStrings) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
             Modifier.width(340.dp).clip(RoundedCornerShape(28.dp)).background(Dark).padding(28.dp),
@@ -155,7 +156,7 @@ private fun IncomingCard(store: ChatStore, c: CallManager.CallUi, s: CallStrings
 }
 
 @Composable
-private fun ActiveCall(store: ChatStore, c: CallManager.CallUi, s: CallStrings) {
+internal fun ActiveCall(store: ChatStore, c: CallManager.CallUi, s: CallStrings) {
     val calls = store.calls
     var picking by remember { mutableStateOf(false) }
     val remote by calls.remote.collectAsState()
@@ -331,12 +332,16 @@ internal fun VideoView(image: ImageBitmap, rotation: Int, mirror: Boolean, modif
 
 @Composable
 internal fun RoundAction(icon: String, label: String, color: Color, size: Dp, onClick: () -> Unit) {
+    val paper = pl.sinusoide.sinuschat.desktop.ui.Paper.on
+    val yes = paper && color.green > color.red
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            Modifier.size(size).clip(CircleShape).background(color).clickable(onClick = onClick).pointerHoverIcon(PointerIcon.Hand),
+            Modifier.size(size).clip(CircleShape).background(if (yes) Color.White else if (paper) Color(0xFF2B2B2B) else color)
+                .then(if (paper) Modifier.border(1.5.dp, Color.White, CircleShape) else Modifier)
+                .clickable(onClick = onClick).pointerHoverIcon(PointerIcon.Hand),
             contentAlignment = Alignment.Center
         ) {
-            SinusIcon(icon, Color.White, Modifier.size(size * 0.45f), label)
+            SinusIcon(icon, if (yes) pl.sinusoide.sinuschat.desktop.ui.Paper.INK else Color.White, Modifier.size(size * 0.45f), label)
         }
         Spacer(Modifier.height(6.dp))
         Text(label, color = Color(0xCCFFFFFF), fontSize = 12.sp)

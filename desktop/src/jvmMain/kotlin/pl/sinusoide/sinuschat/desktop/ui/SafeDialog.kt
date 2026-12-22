@@ -35,7 +35,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -84,18 +83,21 @@ private fun SafeCard(ask: SafeEngine.Ask) {
         SafeEngine.Risk.OPEN_FILE -> ss.openFileTitle(subject)
         SafeEngine.Risk.SAVE_FILE -> ss.saveFileTitle(subject)
         SafeEngine.Risk.DANGEROUS_FILE -> fs.riskyTitle(subject)
+        SafeEngine.Risk.LINK_TRACKER -> ss.trackerTitle
     }
     val message = when (ask.risk) {
         SafeEngine.Risk.OPEN_LINK -> ss.linkMsg
         SafeEngine.Risk.OPEN_FILE -> ss.openFileMsg
         SafeEngine.Risk.SAVE_FILE -> ss.saveFileMsg
         SafeEngine.Risk.DANGEROUS_FILE -> if (ask.onSandbox != null) fs.riskyDesc + "\n\n" + fs.riskySandboxHint else fs.riskyDesc
+        SafeEngine.Risk.LINK_TRACKER -> ss.trackerMsg
     }
     val action = when (ask.risk) {
         SafeEngine.Risk.OPEN_LINK -> ss.linkAction
         SafeEngine.Risk.OPEN_FILE -> ss.openFileAction
         SafeEngine.Risk.SAVE_FILE -> ss.saveFileAction
         SafeEngine.Risk.DANGEROUS_FILE -> fs.saveAnyway
+        SafeEngine.Risk.LINK_TRACKER -> ss.trackerYes
     }
     var why by remember(ask) { mutableStateOf(false) }
     val k = remember(ask) { Animatable(0f) }
@@ -142,14 +144,14 @@ private fun SafeCard(ask: SafeEngine.Ask) {
                 val tileShape = RoundedCornerShape(SinusColors.radius(18.dp))
                 Box(
                     Modifier.align(Alignment.TopCenter).padding(top = 12.dp).size(74.dp)
-                        .shadow(4.dp, tileShape)
+                        .lift(4.dp, tileShape)
                         .clip(tileShape)
-                        .background(Brush.verticalGradient(listOf(lighten(accent), accent))),
+                        .background(Brush.verticalGradient(listOf(if (Paper.on) accent else lighten(accent), accent))),
                     contentAlignment = Alignment.Center
                 ) {
-                    SinusIcon(if (danger) "ic_danger" else "ic_privacy_warning", Color.White, Modifier.size(42.dp))
+                    SinusIcon(if (danger) "ic_danger" else if (ask.risk == SafeEngine.Risk.LINK_TRACKER) "ic_link" else "ic_privacy_warning", Color.White, Modifier.size(42.dp))
                 }
-                Box(
+                if (ask.risk != SafeEngine.Risk.LINK_TRACKER) Box(
                     Modifier.align(Alignment.TopEnd).size(30.dp).clip(CircleShape)
                         .background(if (why) accent else neutral)
                         .clickable { why = !why }
@@ -170,6 +172,13 @@ private fun SafeCard(ask: SafeEngine.Ask) {
                 modifier = Modifier.padding(top = 8.dp)
             )
             Spacer(Modifier.height(22.dp))
+            if (ask.risk == SafeEngine.Risk.LINK_TRACKER) {
+                SafeButton(ss.trackerYes, accent, Color.White, Modifier.fillMaxWidth()) { SafeEngine.proceed(ask) }
+                Spacer(Modifier.height(10.dp))
+                SafeButton(ss.trackerRemember, neutral, primary, Modifier.fillMaxWidth()) { SafeEngine.alt(ask) }
+                Spacer(Modifier.height(10.dp))
+                SafeButton(ss.trackerNo, neutral, primary, Modifier.fillMaxWidth()) { SafeEngine.decline(ask) }
+            } else {
             if (ask.onSandbox != null) {
                 SafeButton(fs.openSandbox, SinusColors.primary, Color.White, Modifier.fillMaxWidth()) { SafeEngine.sandbox(ask) }
                 Spacer(Modifier.height(10.dp))
@@ -183,6 +192,7 @@ private fun SafeCard(ask: SafeEngine.Ask) {
                     if (danger) SinusColors.danger else Color.White,
                     Modifier.weight(1f)
                 ) { SafeEngine.proceed(ask) }
+            }
             }
         }
     }

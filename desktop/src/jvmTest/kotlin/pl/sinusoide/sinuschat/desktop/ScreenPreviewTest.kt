@@ -3,12 +3,17 @@ package pl.sinusoide.sinuschat.desktop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import org.jetbrains.skia.EncodedImageFormat
 import pl.sinusoide.sinuschat.desktop.chat.ChatStore
 import pl.sinusoide.sinuschat.desktop.i18n.AppLanguage
@@ -22,6 +27,7 @@ import pl.sinusoide.sinuschat.desktop.ui.SetupStep
 import pl.sinusoide.sinuschat.desktop.ui.SinusTheme
 import pl.sinusoide.sinuschat.desktop.ui.anim.RevealOrigin
 import pl.sinusoide.sinuschat.desktop.ui.anim.circleReveal
+import pl.sinusoide.sinuschat.desktop.ui.paper
 import pl.sinusoide.sinuschat.link.ChatMessage
 import pl.sinusoide.sinuschat.link.ChatSummary
 import pl.sinusoide.sinuschat.link.LinkFrame
@@ -37,22 +43,26 @@ class ScreenPreviewTest {
     private val out = File("build/preview").apply { mkdirs() }
 
     private fun frames(width: Int, height: Int, atMs: List<Long>, pace: Boolean = false, content: @Composable () -> Unit): List<ByteArray> {
-        val scene = ImageComposeScene(width, height, Density(1f)) { content() }
+        fun <T> onUi(block: () -> T): T {
+            var result: Result<T>? = null
+            java.awt.EventQueue.invokeAndWait { result = runCatching(block) }
+            return result!!.getOrThrow()
+        }
+        val scene = onUi { ImageComposeScene(width, height, Density(1f), coroutineContext = kotlinx.coroutines.Dispatchers.Main) { content() } }
         val shots = ArrayList<ByteArray>()
         try {
-            scene.render(0L)
+            onUi { scene.render(0L) }
             var t = 0L
             for (ms in atMs) {
                 while (t < ms) {
                     t = minOf(ms, t + 16)
                     if (pace) Thread.sleep(16)
-                    scene.render(t * 1_000_000L + 1_000_000L)
+                    onUi { scene.render(t * 1_000_000L + 1_000_000L) }
                 }
-                val image = scene.render(t * 1_000_000L + 1_000_000L)
-                image.encodeToData(EncodedImageFormat.PNG)?.let { shots += it.bytes }
+                onUi { scene.render(t * 1_000_000L + 1_000_000L).encodeToData(EncodedImageFormat.PNG)?.bytes }?.let { shots += it }
             }
         } finally {
-            scene.close()
+            onUi { scene.close() }
         }
         return shots
     }
@@ -162,6 +172,69 @@ class ScreenPreviewTest {
     }
 
     @Test
+    fun renderDetails() {
+        if (System.getenv("SINUSCHAT_INSTALLER_ART") == null) return
+        val store = sampleStore()
+        val link = link(store)
+        val conv = store.chats.value.first().id
+        val ania = "a".repeat(64)
+        val now = System.currentTimeMillis()
+        val hour = 3_600_000L
+        val code = "```kotlin\nfun main() {\n    val name = \"Ania\"\n    // powitanie\n    println(\"Hej, $" + "name\")\n    repeat(3) { println(it + 1) }\n}\n```"
+        link.frameListener?.invoke(LinkFrame.Chats(store.chats.value.map { if (it.id == conv) it.copy(refused = true, unread = 0) else it.copy(unread = 0) }))
+        store.saveDraft("b_me", "Dokończę później, bo muszę")
+        link.frameListener?.invoke(LinkFrame.Messages(conv, listOf(
+            ChatMessage("t1", conv, ania, text = "To zniknie za tydzień", at = now - 6 * hour, expiresAt = now + 7 * 24 * hour - 20_000),
+            ChatMessage("t2", conv, "me", mine = true, text = "A to za kilka godzin", at = now - 5 * hour, status = "read", expiresAt = now + 8 * hour - 48_000),
+            ChatMessage("t3", conv, ania, text = "To za parę minut", at = now - 500_000, expiresAt = now + 245_000, reactions = mapOf("me" to "\uD83D\uDC4D", ania to "\uD83D\uDC4D")),
+            ChatMessage("t4", conv, "me", mine = true, text = "Już prawie", at = now - 600_000, status = "delivered", expiresAt = now + 42_000),
+            ChatMessage("t5", conv, ania, text = "Zobacz:\n$code", at = now - 60_000),
+            ChatMessage("t6", conv, "me", mine = true, text = code, at = now - 50_000, status = "sent"),
+            ChatMessage("t7", conv, ania, kind = ChatMessage.KIND_FILE, fileName = "build.gradle.kts", size = 5_421, at = now - 40_000),
+            ChatMessage("t8", conv, "me", mine = true, text = "Dojdzie?", at = now - 5_000, status = "pending")
+        ), LinkFrame.MODE_LATEST, more = false))
+        Thread.sleep(300)
+        render("details", listOf(400)) { MainScreen(LinkState.Connected("Pixel 8"), store, AppLanguage.PL, false, {}, {}) }
+        link.frameListener?.invoke(LinkFrame.Messages(conv, store.messages.value.filter { it.id in setOf("t1", "t2", "t3", "t4", "t8") }, LinkFrame.MODE_LATEST, more = false))
+        for (lang in listOf(AppLanguage.PL, AppLanguage.UK, AppLanguage.ZH)) render("details-timers-${lang.name.lowercase()}", listOf(400), lang) {
+            MainScreen(LinkState.Connected("Pixel 8"), store, lang, false, {}, {})
+        }
+        val long = (1..60).joinToString("\n") { "val line$it = compute($it, \"tekst\") // komentarz $it" }
+        val lang = pl.sinusoide.sinuschat.util.CodeHighlighter.language("a.kt")
+        render("details-code", listOf(1200), pace = true) {
+            pl.sinusoide.sinuschat.desktop.ui.chat.CodeViewer(
+                store, pl.sinusoide.sinuschat.desktop.ui.chat.CodePage("Generator.kt", "Kotlin  ·  60 linii", long, lang?.syntax)
+            ) {}
+        }
+        for (key in listOf("light", "retro")) {
+            pl.sinusoide.sinuschat.desktop.ui.SinusColors.palette = pl.sinusoide.sinuschat.desktop.ui.Themes.of(key)
+            link.frameListener?.invoke(LinkFrame.Messages(conv, listOf(
+                ChatMessage("u1", conv, ania, text = "Zobacz:\n$code", at = now - 60_000, expiresAt = now + 25 * hour),
+                ChatMessage("u2", conv, "me", mine = true, text = code, at = now - 50_000, status = "sent", expiresAt = now + hour)
+            ), LinkFrame.MODE_LATEST, more = false))
+            render("details-$key", listOf(400)) {
+                Box(Modifier.fillMaxSize()) {
+                    if (pl.sinusoide.sinuschat.desktop.ui.SinusColors.palette.backdrop) {
+                        pl.sinusoide.sinuschat.desktop.ui.ThemeBackdrop(Modifier.fillMaxSize())
+                    }
+                    MainScreen(LinkState.Connected("Pixel 8"), store, AppLanguage.DE, false, {}, {})
+                }
+            }
+        }
+        pl.sinusoide.sinuschat.desktop.ui.SinusColors.palette = pl.sinusoide.sinuschat.desktop.ui.Themes.dark
+        render("details-loaders", listOf(900)) {
+            androidx.compose.foundation.layout.Row(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF0E1621))) {
+                for (d in listOf(14, 16, 22, 28, 30, 40, 44)) {
+                    pl.sinusoide.sinuschat.desktop.ui.anim.SineLoader(
+                        androidx.compose.ui.graphics.Color(0xFF5EB5F7),
+                        Modifier.padding(20.dp).size(d.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
     fun renderGroups() {
         if (System.getenv("SINUSCHAT_INSTALLER_ART") == null) return
         val store = sampleStore()
@@ -232,26 +305,6 @@ class ScreenPreviewTest {
             }
         }
         store.close()
-    }
-
-    @Test
-    fun renderChatAero() {
-        if (System.getenv("SINUSCHAT_INSTALLER_ART") == null) return
-        val store = sampleStore()
-        pl.sinusoide.sinuschat.desktop.ui.SinusColors.palette = pl.sinusoide.sinuschat.desktop.ui.Themes.retro
-        try {
-            render("aero/chat", listOf(400)) {
-                pl.sinusoide.sinuschat.desktop.ui.aero.AeroFrame(
-                    true, false,
-                    caption = { pl.sinusoide.sinuschat.desktop.ui.aero.AeroCaption("SinusChat", appIcon(), true, false, {}, {}, {}) }
-                ) {
-                    MainScreen(LinkState.Connected("Pixel 8"), store, AppLanguage.PL, false, {}, {})
-                }
-            }
-        } finally {
-            pl.sinusoide.sinuschat.desktop.ui.SinusColors.palette = pl.sinusoide.sinuschat.desktop.ui.Themes.dark
-            store.close()
-        }
     }
 
     @Test
@@ -413,6 +466,234 @@ class ScreenPreviewTest {
                         pl.sinusoide.sinuschat.desktop.ui.ThemeBackdrop(Modifier.fillMaxSize())
                     }
                     MainScreen(LinkState.Connected("Pixel 8"), store, AppLanguage.PL, false, {}, {})
+                }
+            }
+        }
+        pl.sinusoide.sinuschat.desktop.ui.SinusColors.palette = pl.sinusoide.sinuschat.desktop.ui.Themes.dark
+        lock.wipe()
+        store.shutdown()
+    }
+
+    @Test
+    fun renderPaper() {
+        if (System.getenv("SINUSCHAT_INSTALLER_ART") == null) return
+        val store = sampleStore()
+        val link = link(store)
+        val lock = pl.sinusoide.sinuschat.desktop.security.LockManager("lock-paper.bin")
+        link.setTheme(pl.sinusoide.sinuschat.desktop.ui.Themes.PAPER)
+        pl.sinusoide.sinuschat.desktop.ui.SinusColors.palette = pl.sinusoide.sinuschat.desktop.ui.Themes.paper
+        fun sheet(name: String, ms: Long, content: @Composable () -> Unit) = render("paper-$name", listOf(ms)) {
+            Box(Modifier.fillMaxSize().paper(grain = true).background(pl.sinusoide.sinuschat.desktop.ui.SinusColors.backgroundSolid)) { content() }
+        }
+        sheet("chat", 500) { MainScreen(LinkState.Connected("Pixel 8"), store, AppLanguage.PL, false, {}, {}) }
+        sheet("settings", 400) {
+            pl.sinusoide.sinuschat.desktop.ui.settings.SettingsScreen(link, lock, AppLanguage.PL, {}, {}, {}, store)
+        }
+        sheet("themes", 400) {
+            pl.sinusoide.sinuschat.desktop.ui.settings.SettingsScreen(link, lock, AppLanguage.PL, {}, {}, {}, store, startThemes = true)
+        }
+        sheet("confirm", 500) {
+            pl.sinusoide.sinuschat.desktop.ui.settings.ConfirmDialog(
+                "ic_link", pl.sinusoide.sinuschat.desktop.ui.SinusColors.danger, "Rozparuj", "Czy na pewno rozparowa\u0107 telefon?", "Rozparuj", {}, {}
+            )
+        }
+        lock.setPin("482916")
+        sheet("pin", 700) {
+            pl.sinusoide.sinuschat.desktop.ui.lock.PinScreen(lock, pl.sinusoide.sinuschat.desktop.ui.lock.PinMode.UNLOCK, {})
+        }
+        sheet("setup", 900) { SetupFlow(SetupStep.LANGUAGE, LinkState.Searching("", false), AppLanguage.PL, SetupActions()) }
+        pl.sinusoide.sinuschat.desktop.ui.SinusColors.palette = pl.sinusoide.sinuschat.desktop.ui.Themes.light
+        link.setTheme(pl.sinusoide.sinuschat.desktop.ui.Themes.LIGHT)
+        render("paper-themes-from-light", listOf(400)) {
+            pl.sinusoide.sinuschat.desktop.ui.settings.SettingsScreen(link, lock, AppLanguage.PL, {}, {}, {}, store, startThemes = true)
+        }
+        pl.sinusoide.sinuschat.desktop.ui.SinusColors.palette = pl.sinusoide.sinuschat.desktop.ui.Themes.dark
+        lock.wipe()
+        store.shutdown()
+    }
+
+    @Test
+    fun renderPaperOverlays() {
+        if (System.getenv("SINUSCHAT_INSTALLER_ART") == null) return
+        val store = sampleStore()
+        val link = link(store)
+        val paper = pl.sinusoide.sinuschat.desktop.ui.Themes.paper
+        pl.sinusoide.sinuschat.desktop.ui.SinusColors.palette = paper
+        val chat = store.chats.value.first()
+        val team = store.chats.value.first { it.isGroup }
+        val me = "e".repeat(64)
+        val ania = "a".repeat(64)
+        val now = System.currentTimeMillis()
+        fun over(name: String, ms: Long, content: @Composable () -> Unit) = render("paper-$name", listOf(ms)) {
+            Box(Modifier.fillMaxSize().paper(grain = true).background(paper.backgroundSolid)) {
+                MainScreen(LinkState.Connected("Pixel 8"), store, AppLanguage.PL, false, {}, {})
+                content()
+            }
+        }
+        over("contact", 500) {
+            pl.sinusoide.sinuschat.desktop.ui.chat.ContactPanel(store, chat, chat.id, null, {}, {}, {}, {}, {})
+        }
+        link.frameListener?.invoke(LinkFrame.GroupInfo(
+            team.id, "Projekt SinusChat", "#3FB97A", me,
+            listOf(
+                pl.sinusoide.sinuschat.link.GroupMemberInfo(me, "B\u0142a\u017cej", "#5288C1", admin = true),
+                pl.sinusoide.sinuschat.link.GroupMemberInfo(ania, "Ania", "#E0578B")
+            ),
+            active = 2, admin = true, createdBy = me
+        ))
+        over("group", 500) {
+            pl.sinusoide.sinuschat.desktop.ui.chat.GroupPanel(store, team, team.id, {}, {}, {}, {})
+        }
+        over("menu", 900) {
+            pl.sinusoide.sinuschat.desktop.ui.chat.ReactionBar(
+                false, androidx.compose.ui.geometry.Rect(360f, 560f, 560f, 620f), androidx.compose.ui.unit.IntSize(1180, 760), {}, {}
+            )
+            pl.sinusoide.sinuschat.desktop.ui.chat.MoreMenu(listOf(
+                pl.sinusoide.sinuschat.desktop.ui.chat.MenuItem("ic_copy", "Kopiuj") {},
+                pl.sinusoide.sinuschat.desktop.ui.chat.MenuItem("ic_edit", "Edytuj") {},
+                pl.sinusoide.sinuschat.desktop.ui.chat.MenuItem("ic_delete", "Usu\u0144", danger = true) {}
+            )) {}
+        }
+        pl.sinusoide.sinuschat.desktop.security.SafeEngine.askTracker({}, {}, {}, {})
+        over("safe", 700) { pl.sinusoide.sinuschat.desktop.ui.SafeEngineDialog() }
+        pl.sinusoide.sinuschat.desktop.security.SafeEngine.pending.value?.let { pl.sinusoide.sinuschat.desktop.security.SafeEngine.cancel(it) }
+        val cs = pl.sinusoide.sinuschat.desktop.i18n.CallStrings.of(AppLanguage.PL.chat)
+        val gs = pl.sinusoide.sinuschat.desktop.i18n.GroupStrings.of(AppLanguage.PL.chat)
+        over("incoming", 400) {
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0x99000000))) {
+                pl.sinusoide.sinuschat.desktop.ui.call.IncomingGroupCard(
+                    store, pl.sinusoide.sinuschat.desktop.call.GroupCallManager.Ring(team.id, "Projekt SinusChat", "Ania", false, 0L), cs, gs
+                )
+            }
+        }
+        link.frameListener?.invoke(LinkFrame.ChatThemeInfo(chat.id, "aero"))
+        over("theme-photo", 600) {}
+        for (id in listOf("sinusoide", "love")) {
+            link.frameListener?.invoke(LinkFrame.ChatThemeInfo(chat.id, id))
+            over("theme-$id", 600) {}
+        }
+        over("theme-dialog", 700) {
+            pl.sinusoide.sinuschat.desktop.ui.chat.ChatThemeDialog(store, chat.id, "Ania",
+                pl.sinusoide.sinuschat.desktop.i18n.ContactStrings.of(AppLanguage.PL.chat)) {}
+        }
+        val items = listOf(
+            pl.sinusoide.sinuschat.desktop.ui.TrayMenuItem("ic_chat", "Otw\u00f3rz SinusChat") {},
+            pl.sinusoide.sinuschat.desktop.ui.TrayMenuItem("ic_lock", "Zablokuj teraz") {},
+            pl.sinusoide.sinuschat.desktop.ui.TrayMenuItem("ic_leave", "Zamknij SinusChat", danger = true) {}
+        )
+        val tray = ImageComposeScene(300, 300, Density(1f)) {
+            SinusTheme { pl.sinusoide.sinuschat.desktop.ui.TrayMenuContent("B\u0142a\u017cej", "#5288C1", null, "Po\u0142\u0105czono z: Pixel 8", true, items) {} }
+        }
+        try {
+            tray.render(0)
+            tray.render(500_000_000).encodeToData(EncodedImageFormat.PNG)?.bytes?.let { File(out, "paper-tray.png").writeBytes(it) }
+        } finally { tray.close() }
+        pl.sinusoide.sinuschat.desktop.ui.SinusColors.palette = pl.sinusoide.sinuschat.desktop.ui.Themes.dark
+        store.shutdown()
+    }
+
+    @Test
+    fun renderPaperWindows() {
+        if (System.getenv("SINUSCHAT_INSTALLER_ART") == null) return
+        val store = sampleStore()
+        val paper = pl.sinusoide.sinuschat.desktop.ui.Themes.paper
+        pl.sinusoide.sinuschat.desktop.ui.SinusColors.palette = paper
+        val chat = store.chats.value.first()
+        val cs = pl.sinusoide.sinuschat.desktop.i18n.CallStrings.of(AppLanguage.PL.chat)
+        val dark = androidx.compose.ui.graphics.Color(0xFF0A1420)
+        val call = pl.sinusoide.sinuschat.desktop.call.CallManager.CallUi(
+            "c1", chat.id, "Ania", video = true, incoming = false,
+            phase = pl.sinusoide.sinuschat.desktop.call.CallManager.Phase.CONNECTED,
+            connectedAt = System.currentTimeMillis() - 65_000L
+        )
+        val sheet: @Composable (@Composable () -> Unit) -> Unit = { body ->
+            Box(Modifier.fillMaxSize().paper(grain = true).background(paper.backgroundSolid)) { body() }
+        }
+        render("paper-call-on", listOf(400)) {
+            sheet { Box(Modifier.fillMaxSize().background(dark)) { pl.sinusoide.sinuschat.desktop.ui.call.ActiveCall(store, call, cs) } }
+        }
+        render("paper-call-muted", listOf(400)) {
+            sheet { Box(Modifier.fillMaxSize().background(dark)) { pl.sinusoide.sinuschat.desktop.ui.call.ActiveCall(store, call.copy(micOn = false, sharing = true), cs) } }
+        }
+        render("paper-call-in", listOf(400)) {
+            sheet {
+                MainScreen(LinkState.Connected("Pixel 8"), store, AppLanguage.PL, false, {}, {})
+                Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0x99000000))) {
+                    pl.sinusoide.sinuschat.desktop.ui.call.IncomingCard(
+                        store, call.copy(incoming = true, phase = pl.sinusoide.sinuschat.desktop.call.CallManager.Phase.INCOMING), cs
+                    )
+                }
+            }
+        }
+        val labels = pl.sinusoide.sinuschat.desktop.ui.PopupLabels("Zamknij", "Odpowiedz", "Napisz odpowied\u017a", "Wy\u015blij")
+        render("paper-popup", listOf(600)) {
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF2F6FA8))) {
+                androidx.compose.foundation.layout.Column(Modifier.width(380.dp).paper().padding(16.dp)) {
+                    for ((i, replying) in listOf(false, true).withIndex()) {
+                        pl.sinusoide.sinuschat.desktop.ui.PopupCard(
+                            pl.sinusoide.sinuschat.desktop.ui.AppTray.Popup(i.toLong(), "Ania", "To widzimy si\u0119 jutro o 10?", chat.id, true),
+                            appIcon(), labels, replying, {}, {}, {}
+                        ) {}
+                        androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
+                    }
+                }
+            }
+        }
+        val manifest = pl.sinusoide.sinuschat.desktop.update.UpdateManifest("SinusChat-Desktop", "1.3")
+        val pkg = pl.sinusoide.sinuschat.desktop.update.UpdatePackage("https://sinusoide.pl/a.exe", "a".repeat(64), 104_300_000L)
+        val updater = pl.sinusoide.sinuschat.desktop.update.DesktopUpdater({ NotifyPrefs() }, {})
+        updater.preview(pl.sinusoide.sinuschat.desktop.update.UpdateState.Available(manifest, pkg), false)
+        render("paper-update", listOf(700)) {
+            sheet { pl.sinusoide.sinuschat.desktop.ui.update.UpdateScreen(updater) {} }
+        }
+        updater.preview(pl.sinusoide.sinuschat.desktop.update.UpdateState.Ready(manifest, pkg, File("x.exe")), true)
+        render("paper-restart", listOf(1200)) {
+            sheet {
+                MainScreen(LinkState.Connected("Pixel 8"), store, AppLanguage.PL, false, {}, {})
+                pl.sinusoide.sinuschat.desktop.ui.update.RestartDialog(updater) {}
+            }
+        }
+        pl.sinusoide.sinuschat.desktop.ui.SinusColors.palette = pl.sinusoide.sinuschat.desktop.ui.Themes.dark
+    }
+
+    @Test
+    fun renderPaperPages() {
+        if (System.getenv("SINUSCHAT_INSTALLER_ART") == null) return
+        val store = sampleStore()
+        val link = link(store)
+        val lock = pl.sinusoide.sinuschat.desktop.security.LockManager("lock-pages.bin")
+        val paper = pl.sinusoide.sinuschat.desktop.ui.Themes.paper
+        pl.sinusoide.sinuschat.desktop.ui.SinusColors.palette = paper
+        fun page(name: String, ms: Long, content: @Composable () -> Unit) = render("paper-$name", listOf(ms)) {
+            Box(Modifier.fillMaxSize().paper(grain = true).background(paper.backgroundSolid)) {
+                androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().padding(horizontal = 200.dp, vertical = 20.dp)) { content() }
+            }
+        }
+        fun over(name: String, ms: Long, content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) = render("paper-$name", listOf(ms)) {
+            Box(Modifier.fillMaxSize().paper(grain = true).background(paper.backgroundSolid)) {
+                MainScreen(LinkState.Connected("Pixel 8"), store, AppLanguage.PL, false, {}, {})
+                content()
+            }
+        }
+        page("notify", 500) { pl.sinusoide.sinuschat.desktop.ui.settings.NotificationsPage(link, null, "", {}) }
+        page("storage", 900) { pl.sinusoide.sinuschat.desktop.ui.settings.StoragePage(store) }
+        page("diagnostics", 900) { pl.sinusoide.sinuschat.desktop.ui.settings.DiagnosticsPage(link, store, lock, "pl") }
+        page("experimental", 500) { pl.sinusoide.sinuschat.desktop.ui.settings.ExperimentalPage(link, null, {}) }
+        over("delete", 700) {
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0x99000000)), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) {
+                pl.sinusoide.sinuschat.desktop.ui.chat.DeleteSheet(store.messages.value.takeLast(1), false, { "Ania" }, {}, {})
+            }
+        }
+        over("avatar", 700) {
+            pl.sinusoide.sinuschat.desktop.ui.chat.AvatarViewer("Ania", "#E0578B", null, "Pobierz", {}, {})
+        }
+        over("call", 500) {
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF0B1119)), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(22.dp)) {
+                    pl.sinusoide.sinuschat.desktop.ui.call.ToggleAction("ic_mic", "Wycisz", false) {}
+                    pl.sinusoide.sinuschat.desktop.ui.call.ToggleAction("ic_call_video_on", "Kamera", true) {}
+                    pl.sinusoide.sinuschat.desktop.ui.call.RoundAction("ic_call_answer", "Odbierz", androidx.compose.ui.graphics.Color(0xFF3FB97A), 64.dp) {}
+                    pl.sinusoide.sinuschat.desktop.ui.call.RoundAction("ic_call_end", "Zakończ", androidx.compose.ui.graphics.Color(0xFFE5484D), 64.dp) {}
                 }
             }
         }

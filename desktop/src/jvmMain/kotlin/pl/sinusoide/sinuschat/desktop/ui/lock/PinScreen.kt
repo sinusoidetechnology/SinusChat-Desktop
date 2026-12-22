@@ -96,6 +96,10 @@ import pl.sinusoide.sinuschat.desktop.ui.SinusColors
 import pl.sinusoide.sinuschat.desktop.ui.ThemeBackdrop
 import pl.sinusoide.sinuschat.desktop.ui.icons.SinusIcon
 import kotlin.random.Random
+import pl.sinusoide.sinuschat.desktop.ui.edge
+import pl.sinusoide.sinuschat.desktop.ui.paper
+import pl.sinusoide.sinuschat.desktop.ui.paperSwitch
+import pl.sinusoide.sinuschat.desktop.ui.Paper
 
 enum class PinMode { SET, UNLOCK, CONFIRM, SET_DURESS, CONFIRM_DURESS }
 
@@ -347,6 +351,7 @@ fun PinScreen(
                 }
             }
     ) {
+        if (SinusColors.palette.backdrop) ThemeBackdrop(Modifier.fillMaxSize())
         if (SinusColors.palette.key == pl.sinusoide.sinuschat.desktop.ui.Themes.RETRO) {
             val rs = pl.sinusoide.sinuschat.desktop.i18n.RetroLockStrings.of(pl.sinusoide.sinuschat.desktop.i18n.LocalChatStrings.current)
             val unlock = mode == PinMode.UNLOCK
@@ -379,7 +384,6 @@ fun PinScreen(
                 onCancel = { onCancel?.invoke() }
             )
         } else {
-        if (SinusColors.palette.backdrop) ThemeBackdrop(Modifier.fillMaxSize())
         val glow by animateFloatAsState(if (success) 1f else 0f, tween(450, easing = accelerateDecelerate))
         val leave by animateFloatAsState(if (success) 1f else 0f, tween(300, easing = decelerate))
         val actionsAlpha by animateFloatAsState(if (success) 0f else 1f, tween(200))
@@ -389,7 +393,7 @@ fun PinScreen(
             val radius = maxOf(size.width, size.height) * 0.6f
             drawRect(
                 Brush.radialGradient(
-                    0f to glowColor.copy(alpha = 90f * glow / 255f),
+                    0f to Paper.glow(glowColor.copy(alpha = 90f * glow / 255f)),
                     1f to glowColor.copy(alpha = 0f),
                     center = Offset(size.width / 2f, size.height * 0.3f),
                     radius = radius
@@ -463,7 +467,7 @@ fun PinScreen(
                     if (showAuto) {
                         Row(
                             Modifier.widthIn(max = 380.dp).padding(top = 14.dp).clip(RoundedCornerShape(SinusColors.radius(16.dp)))
-                                .background(SinusColors.card).clickable { setAutoConfirm = !setAutoConfirm }
+                                .background(SinusColors.card).edge(RoundedCornerShape(SinusColors.radius(16.dp))).clickable { setAutoConfirm = !setAutoConfirm }
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -475,7 +479,7 @@ fun PinScreen(
                             Switch(
                                 checked = setAutoConfirm,
                                 onCheckedChange = { setAutoConfirm = it },
-                                colors = SwitchDefaults.colors(checkedTrackColor = SinusColors.primary, checkedThumbColor = Color.White)
+                                colors = if (Paper.on) paperSwitch() else SwitchDefaults.colors(checkedTrackColor = SinusColors.primary, checkedThumbColor = Color.White)
                             )
                         }
                     }
@@ -539,6 +543,7 @@ fun PinScreen(
         if (weakPending) {
             AlertDialog(
                 onDismissRequest = { weakPending = false; pin = "" },
+                modifier = Modifier.paper().edge(androidx.compose.material3.AlertDialogDefaults.shape),
                 containerColor = SinusColors.card,
                 title = { Text(s.weakTitle, color = SinusColors.textPrimary) },
                 text = {
@@ -622,7 +627,7 @@ private fun LockRing(danger: Boolean, success: Boolean, shake: Int, ringSize: Dp
             val halo = r * 1.6f
             drawCircle(
                 Brush.radialGradient(
-                    0f to arcColor.copy(alpha = ((if (flow) 70f else 45f) + 90f * grow) / 255f),
+                    0f to Paper.glow(arcColor.copy(alpha = ((if (flow) 70f else 45f) + 90f * grow) / 255f)),
                     1f to arcColor.copy(alpha = 0f),
                     center = c, radius = halo
                 ),
@@ -699,7 +704,7 @@ private fun Dot() {
         val glowR = (13f + 9f * (1f - a)).dp.toPx() * a
         if (glowR > 0f) {
             drawCircle(
-                Brush.radialGradient(0f to glow.copy(alpha = 0.45f * a), 1f to glow.copy(alpha = 0f), center = c, radius = glowR),
+                Brush.radialGradient(0f to Paper.glow(glow.copy(alpha = 0.45f * a)), 1f to glow.copy(alpha = 0f), center = c, radius = glowR),
                 radius = glowR, center = c
             )
         }
@@ -724,7 +729,7 @@ private fun Spark(x: Float, onGone: () -> Unit) {
         val r = 5.dp.toPx() * grow
         if (r > 0f) {
             drawCircle(
-                Brush.radialGradient(0f to accent.copy(alpha = 0.66f * alpha), 1f to accent.copy(alpha = 0f), center = c, radius = r * 4f),
+                Brush.radialGradient(0f to Paper.glow(accent.copy(alpha = 0.66f * alpha)), 1f to accent.copy(alpha = 0f), center = c, radius = r * 4f),
                 radius = r * 4f, center = c
             )
             drawCircle(core.copy(alpha = alpha), r * 0.55f, c)

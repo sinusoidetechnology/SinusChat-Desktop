@@ -40,7 +40,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -71,6 +70,10 @@ import pl.sinusoide.sinuschat.link.ChatSummary
 import pl.sinusoide.sinuschat.link.GroupMemberInfo
 import pl.sinusoide.sinuschat.link.GroupRights
 import pl.sinusoide.sinuschat.link.LinkFrame
+import pl.sinusoide.sinuschat.desktop.ui.lift
+import pl.sinusoide.sinuschat.desktop.ui.edge
+import pl.sinusoide.sinuschat.desktop.ui.Paper
+import pl.sinusoide.sinuschat.desktop.ui.paperSwitch
 
 private val orange = Color(0xFFF39C12)
 
@@ -102,6 +105,10 @@ internal fun GroupPanel(
     val canAdd = admin || rights.addMembers
     val canCall = admin || rights.callGroup
     var sheet by remember(convId) { mutableStateOf<GroupSheet?>(null) }
+    var photoOpen by remember(convId) { mutableStateOf(false) }
+    if (photoOpen) {
+        AvatarViewer(name, color, image, ProfileStrings.of(s).downloadPhoto, { AvatarExport.save(store, name, color, image) }) { photoOpen = false }
+    }
     var memberMenu by remember(convId) { mutableStateOf<GroupMemberInfo?>(null) }
     var kickAsk by remember(convId) { mutableStateOf<GroupMemberInfo?>(null) }
 
@@ -114,7 +121,7 @@ internal fun GroupPanel(
         )
         Column(
             Modifier.align(Alignment.CenterEnd).fillMaxHeight().widthIn(max = 420.dp).fillMaxWidth()
-                .shadow(18.dp).background(SinusColors.surface)
+                .lift(18.dp).background(SinusColors.surface).edge(androidx.compose.ui.graphics.RectangleShape)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
         ) {
             Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -122,7 +129,7 @@ internal fun GroupPanel(
             }
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
                 Column(Modifier.fillMaxWidth().padding(bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Avatar(name, color, 110.dp, image)
+                    Box(Modifier.clip(androidx.compose.foundation.shape.CircleShape).clickable { photoOpen = true }) { Avatar(name, color, 110.dp, image) }
                     Spacer(Modifier.height(14.dp))
                     Text(
                         name, color = SinusColors.textPrimary, fontSize = 23.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
@@ -142,7 +149,6 @@ internal fun GroupPanel(
                         }
                         if (canAdd) RoundAction("ic_person_add", gs.addShort) { sheet = GroupSheet.ADD }
                         RoundAction("ic_search", cs.search, onSearch)
-                        RoundAction("ic_download", ProfileStrings.of(s).downloadPhoto) { AvatarExport.save(store, name, color, image) }
                     }
                 }
                 Separator()
@@ -378,6 +384,7 @@ private fun EditGroupDialog(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp, horizontal = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                Paper.KeepColour()
                 for (hex in AvatarColors.PALETTE) {
                     val selected = hex.equals(picked, ignoreCase = true)
                     Box(
@@ -412,7 +419,7 @@ private fun EditGroupDialog(
 @Composable
 private fun Chip(icon: String, label: String, tint: Color, onClick: () -> Unit) {
     Row(
-        Modifier.clip(RoundedCornerShape(SinusColors.radius(20.dp))).background(SinusColors.surfaceVariant).clickable(onClick = onClick)
+        Modifier.clip(RoundedCornerShape(SinusColors.radius(20.dp))).background(SinusColors.surfaceVariant).edge(RoundedCornerShape(SinusColors.radius(20.dp))).clickable(onClick = onClick)
             .pointerHoverIcon(PointerIcon.Hand).padding(start = 14.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -453,7 +460,7 @@ private fun RightRow(title: String, desc: String?, checked: Boolean, onChange: (
         Switch(
             checked = checked,
             onCheckedChange = onChange,
-            colors = SwitchDefaults.colors(checkedTrackColor = SinusColors.primary, checkedThumbColor = Color.White)
+            colors = if (Paper.on) paperSwitch() else SwitchDefaults.colors(checkedTrackColor = SinusColors.primary, checkedThumbColor = Color.White)
         )
     }
 }
@@ -511,7 +518,7 @@ private fun LeaveDialog(name: String, gs: GroupStrings, cs: ContactStrings, onDi
         Text(gs.leaveDesc, color = SinusColors.textSecondary, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(horizontal = 22.dp))
         Row(
             Modifier.padding(start = 14.dp, end = 14.dp, top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(SinusColors.radius(16.dp)))
-                .background(SinusColors.surfaceVariant).clickable { silent = !silent }.pointerHoverIcon(PointerIcon.Hand)
+                .background(SinusColors.surfaceVariant).edge(RoundedCornerShape(SinusColors.radius(16.dp))).clickable { silent = !silent }.pointerHoverIcon(PointerIcon.Hand)
                 .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -524,7 +531,7 @@ private fun LeaveDialog(name: String, gs: GroupStrings, cs: ContactStrings, onDi
             Switch(
                 checked = silent,
                 onCheckedChange = { silent = it },
-                colors = SwitchDefaults.colors(checkedTrackColor = SinusColors.primary, checkedThumbColor = Color.White)
+                colors = if (Paper.on) paperSwitch() else SwitchDefaults.colors(checkedTrackColor = SinusColors.primary, checkedThumbColor = Color.White)
             )
         }
         DialogButtons(cs, gs.leave, SinusColors.danger, true, onDismiss) { onLeave(silent) }

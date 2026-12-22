@@ -2,6 +2,7 @@ package pl.sinusoide.sinuschat.desktop.chat
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import pl.sinusoide.sinuschat.desktop.SecureStore
@@ -11,6 +12,7 @@ import pl.sinusoide.sinuschat.link.LinkCrypto
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
@@ -24,6 +26,8 @@ class ChatCache(private val dir: File = File(SecureStore.dir, "cache")) {
     private val json = Json { ignoreUnknownKeys = true }
     private val writer = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "chat-cache").apply { isDaemon = true } }
     private val pending = ConcurrentHashMap<String, () -> ByteArray>()
+
+    private val draftsFormat = MapSerializer(String.serializer(), String.serializer())
 
     @Volatile private var keySpec: SecretKeySpec? = null
 
@@ -61,20 +65,27 @@ class ChatCache(private val dir: File = File(SecureStore.dir, "cache")) {
 
     private fun schedule(name: String, body: () -> ByteArray) {
         if (pending.put(name, body) != null) return
-        writer.schedule({
-            val b = pending.remove(name) ?: return@schedule
-            try {
-                dir.mkdirs()
-                val tmp = fileFor("$name.tmp")
-                tmp.writeBytes(seal(b()))
-                val target = fileFor(name)
-                if (!tmp.renameTo(target)) {
-                    target.delete()
-                    tmp.renameTo(target)
-                }
-            } catch (_: Exception) {
+        try {
+            writer.schedule({ write(name) }, 800, TimeUnit.MILLISECONDS)
+        } catch (_: RejectedExecutionException) {
+            write(name)
+        }
+    }
+
+    @Synchronized
+    private fun write(name: String) {
+        val body = pending.remove(name) ?: return
+        try {
+            dir.mkdirs()
+            val tmp = fileFor("$name.tmp")
+            tmp.writeBytes(seal(body()))
+            val target = fileFor(name)
+            if (!tmp.renameTo(target)) {
+                target.delete()
+                tmp.renameTo(target)
             }
-        }, 800, TimeUnit.MILLISECONDS)
+        } catch (_: Exception) {
+        }
     }
 
     fun loadChats(): Pair<List<ChatSummary>, Boolean> {
@@ -114,6 +125,26 @@ class ChatCache(private val dir: File = File(SecureStore.dir, "cache")) {
         }
     }
 
+    fun loadDrafts(): Map<String, String> {
+        val text = read(DRAFTS_FILE) ?: return emptyMap()
+        return runCatching { json.decodeFromString(draftsFormat, text) }.getOrDefault(emptyMap())
+    }
+
+    fun saveDrafts(drafts: Map<String, String>) {
+        schedule(DRAFTS_FILE) { json.encodeToString(draftsFormat, drafts).toByteArray(Charsets.UTF_8) }
+    }
+
+    fun loadThemes(): List<pl.sinusoide.sinuschat.link.LinkFrame.ChatThemeInfo> {
+        val text = read(THEMES_FILE) ?: return emptyList()
+        return runCatching { json.decodeFromString(ListSerializer(pl.sinusoide.sinuschat.link.LinkFrame.ChatThemeInfo.serializer()), text) }.getOrDefault(emptyList())
+    }
+
+    fun saveThemes(items: List<pl.sinusoide.sinuschat.link.LinkFrame.ChatThemeInfo>) {
+        schedule(THEMES_FILE) {
+            json.encodeToString(ListSerializer(pl.sinusoide.sinuschat.link.LinkFrame.ChatThemeInfo.serializer()), items).toByteArray(Charsets.UTF_8)
+        }
+    }
+
     fun flush() {
         writer.shutdown()
         writer.awaitTermination(3, TimeUnit.SECONDS)
@@ -131,6 +162,8 @@ class ChatCache(private val dir: File = File(SecureStore.dir, "cache")) {
         private const val KEY_FILE = "cache.key"
         private const val CHATS_FILE = "chats.bin"
         private const val HIDDEN_FILE = "hidden.bin"
+        private const val DRAFTS_FILE = "drafts.bin"
+        private const val THEMES_FILE = "themes.bin"
         private const val MAX_HIDDEN = 5_000
         const val MAX_CACHED = 500
     }

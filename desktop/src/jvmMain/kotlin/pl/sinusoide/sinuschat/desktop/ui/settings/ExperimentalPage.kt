@@ -35,10 +35,12 @@ import pl.sinusoide.sinuschat.desktop.i18n.ExperimentalStrings
 import pl.sinusoide.sinuschat.desktop.i18n.LocalChatStrings
 import pl.sinusoide.sinuschat.desktop.ui.SinusColors
 import pl.sinusoide.sinuschat.desktop.ui.chat.MediaActions
+import pl.sinusoide.sinuschat.desktop.ui.paperSwitch
+import pl.sinusoide.sinuschat.desktop.ui.Paper
 
-private val expOrange = Color(0xFFE67E22)
-private val expPurple = Color(0xFF9B6BE0)
-private val expRed = Color(0xFFE5484D)
+private val expOrange: Color get() = SinusColors.ink(Color(0xFFE67E22))
+private val expPurple: Color get() = SinusColors.ink(Color(0xFF9B6BE0))
+private val expRed: Color get() = SinusColors.ink(Color(0xFFE5484D))
 
 private const val EXPERIMENTAL_TOTAL = 1
 
@@ -83,7 +85,7 @@ internal fun ExperimentalPage(link: PhoneLink, ai: AiStore?, onToast: (String) -
             Switch(
                 checked = aiOn,
                 onCheckedChange = { ask = it },
-                colors = SwitchDefaults.colors(
+                colors = if (Paper.on) paperSwitch() else SwitchDefaults.colors(
                     checkedTrackColor = SinusColors.primary,
                     checkedThumbColor = Color.White,
                     uncheckedTrackColor = Color(0xFF2A3A4A),

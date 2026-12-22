@@ -18,7 +18,7 @@ import kotlin.math.roundToInt
 object VideoPoster {
 
     fun of(file: File, maxSide: Int): Pair<ByteArray, ImageBitmap>? = runCatching {
-        avutil.av_log_set_level(avutil.AV_LOG_QUIET)
+        VideoLibrary.await()
         val g = FFmpegFrameGrabber(file)
         try {
             g.pixelFormat = avutil.AV_PIX_FMT_BGRA

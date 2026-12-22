@@ -45,7 +45,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
@@ -116,7 +115,7 @@ fun NotificationPopups(tray: AppTray, icon: Painter, labels: PopupLabels, onRepl
     ) {
         SinusTheme {
             Column(
-                Modifier.fillMaxSize().padding(MARGIN.dp),
+                Modifier.fillMaxSize().paper().padding(MARGIN.dp),
                 verticalArrangement = Arrangement.spacedBy(GAP.dp, Alignment.Bottom)
             ) {
                 for (p in popups) {
@@ -146,7 +145,7 @@ fun NotificationPopups(tray: AppTray, icon: Painter, labels: PopupLabels, onRepl
 }
 
 @Composable
-private fun PopupCard(
+internal fun PopupCard(
     p: AppTray.Popup,
     icon: Painter,
     labels: PopupLabels,
@@ -170,7 +169,7 @@ private fun PopupCard(
     val shape = RoundedCornerShape(SinusColors.radius(16.dp))
     Column(
         Modifier.fillMaxWidth().graphicsLayer { alpha = t; translationX = (1f - t) * 40.dp.toPx() }
-            .shadow(10.dp, shape).clip(shape).background(SinusColors.card).border(1.dp, SinusColors.border, shape)
+            .lift(10.dp, shape).clip(shape).background(SinusColors.card).border(1.dp, SinusColors.border, shape)
             .hoverable(hover)
     ) {
     Row(
@@ -219,7 +218,7 @@ private fun ReplyBox(labels: PopupLabels, onSend: (String) -> Unit) {
     ) {
         Box(
             Modifier.weight(1f).clip(RoundedCornerShape(SinusColors.radius(12.dp))).background(SinusColors.background)
-                .padding(horizontal = 12.dp, vertical = 9.dp)
+                .edge(RoundedCornerShape(SinusColors.radius(12.dp))).padding(horizontal = 12.dp, vertical = 9.dp)
         ) {
             if (text.isEmpty()) Text(labels.hint, color = SinusColors.textSecondary, fontSize = 13.5.sp)
             BasicTextField(

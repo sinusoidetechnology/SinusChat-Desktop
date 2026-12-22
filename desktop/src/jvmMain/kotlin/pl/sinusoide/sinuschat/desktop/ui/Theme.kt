@@ -45,7 +45,8 @@ class Palette(
     val overlay: Color,
     val overlayStroke: Color,
     val backdrop: Boolean = false,
-    val maxCorner: Int = 0
+    val maxCorner: Int = 0,
+    val chrome: Color = surface
 ) {
     fun corner(r: Dp): Dp = if (maxCorner > 0) minOf(r, maxCorner.dp) else r
 }
@@ -57,8 +58,17 @@ object Themes {
     const val LIGHT = "light"
     const val SYSTEM = "dynamic"
     const val RETRO = "retro"
+    const val PAPER = "paper"
 
-    val ORDER = listOf(FLOW, DARK, LIGHT, SYSTEM, RETRO)
+    val ORDER = listOf(FLOW, DARK, LIGHT, SYSTEM, RETRO, PAPER)
+
+    fun available(): List<String> = if (systemAvailable) ORDER else ORDER - SYSTEM
+
+    fun normalize(key: String?): String = when (key) {
+        SYSTEM -> if (systemAvailable) SYSTEM else DARK
+        in ORDER -> key!!
+        else -> DARK
+    }
 
     val dark = Palette(
         key = DARK, dark = true,
@@ -104,24 +114,40 @@ object Themes {
     )
 
     val retro = Palette(
-        key = RETRO, dark = false,
-        primary = Color(0xFF2470C8),
-        background = Color(0xFFE4EDF8), backgroundSolid = Color(0xFFE4EDF8),
-        surface = Color(0xFFF5F9FD), surfaceHigh = Color(0xFFE3ECF7), surfaceVariant = Color(0xFFD6E8F8),
-        card = Color.White, border = Color(0xFFA5BCD9),
-        bubbleMine = Color(0xFFD6EAFC), bubbleOther = Color.White, onBubbleMine = Color(0xFF1B2B40),
-        timeMine = Color(0xFF4E6D93), timeOther = Color(0xFF6F86A3),
-        mediaPlaceholder = Color(0xFFC9DAEE),
-        text = Color(0xFF1B2B40), textPrimary = Color(0xFF1B2B40), textSecondary = Color(0xFF46607F),
-        textMuted = Color(0xFF6B819C), textDisabled = Color(0xFFA9B9CD),
-        divider = Color(0x1A0A2A5A), overlay = Color(0x120A2A5A), overlayStroke = Color(0x220A2A5A),
-        maxCorner = 6
+        key = RETRO, dark = true,
+        primary = Color(0xFF3C9BEA),
+        background = Color.Transparent, backgroundSolid = Color(0xFF0B3B78),
+        surface = Color(0x1AFFFFFF), surfaceHigh = Color(0x29FFFFFF), surfaceVariant = Color(0x21FFFFFF),
+        card = Color(0x1FFFFFFF), border = Color(0x3DFFFFFF),
+        bubbleMine = Color(0x8C3C9BEA), bubbleOther = Color(0x2EFFFFFF), onBubbleMine = Color.White,
+        timeMine = Color(0xFFD2E9FF), timeOther = Color(0xADFFFFFF),
+        mediaPlaceholder = Color(0x26FFFFFF),
+        text = Color.White, textPrimary = Color.White, textSecondary = Color(0xC7FFFFFF),
+        textMuted = Color(0x99FFFFFF), textDisabled = Color(0x59FFFFFF),
+        divider = Color(0x29FFFFFF), overlay = Color(0x2EFFFFFF), overlayStroke = Color(0x42FFFFFF),
+        backdrop = true, maxCorner = 6
+    )
+
+    val paper = Palette(
+        key = PAPER, dark = false,
+        primary = Paper.INK,
+        background = Color.White, backgroundSolid = Color.White,
+        surface = Color.White, surfaceHigh = Color(0xFFEFEFEF), surfaceVariant = Color.White,
+        card = Color.White, border = Paper.LINE,
+        bubbleMine = Paper.INK, bubbleOther = Color.White, onBubbleMine = Color.White,
+        timeMine = Color(0xFFC9C9C9), timeOther = Color(0xFF5C5C5C),
+        mediaPlaceholder = Color(0xFFDDDDDD),
+        text = Paper.INK, textPrimary = Paper.INK, textSecondary = Color(0xFF4A4A4A),
+        textMuted = Color(0xFF5C5C5C), textDisabled = Color(0xFFA0A0A0),
+        divider = Color(0xFFD9D9D9), overlay = Color(0x12000000), overlayStroke = Paper.LINE,
+        chrome = Paper.SHEET
     )
 
     fun of(key: String?): Palette = when (key) {
         FLOW -> flow
-        LIGHT -> light
         RETRO -> retro
+        PAPER -> paper
+        LIGHT -> light
         SYSTEM -> system() ?: dark
         else -> dark
     }
@@ -215,12 +241,14 @@ object SinusColors {
     val textDisabled: Color get() = palette.textDisabled
     val divider: Color get() = palette.divider
     val onAccent = Color.White
-    val error = Color(0xFFE74C3C)
-    val success = Color(0xFF2ECC71)
-    val online = Color(0xFF3FB97A)
-    val active = Color(0xFF2ECC71)
-    val warning = Color(0xFFE0A030)
-    val danger = Color(0xFFE5484D)
+    val error: Color get() = ink(Color(0xFFE74C3C))
+    val success: Color get() = ink(Color(0xFF2ECC71))
+    val online: Color get() = ink(Color(0xFF3FB97A))
+    val active: Color get() = ink(Color(0xFF2ECC71))
+    val warning: Color get() = ink(Color(0xFFE0A030))
+    val danger: Color get() = ink(Color(0xFFE5484D))
+
+    fun ink(c: Color): Color = if (Paper.on && Paper.vivid(c)) Paper.INK else c
 
     fun radius(r: Dp): Dp = palette.corner(r)
 }
@@ -234,11 +262,15 @@ private val spots = arrayOf(
 )
 
 @Composable
-fun ThemeBackdrop(modifier: Modifier = Modifier) {
+fun ThemeBackdrop(modifier: Modifier = Modifier, key: String = SinusColors.palette.key) {
     Canvas(modifier) {
         val w = size.width
         val h = size.height
         if (w <= 0f || h <= 0f) return@Canvas
+        if (key == Themes.RETRO) {
+            with(pl.sinusoide.sinuschat.desktop.ui.aero.AeroWallpaper) { paint() }
+            return@Canvas
+        }
         drawRect(Brush.verticalGradient(0f to Color(0xFF07202B), 0.35f to Color(0xFF04121A), 1f to Color(0xFF04121A)))
         for (s in spots) {
             val c = Offset(w * s[2], h * s[3])

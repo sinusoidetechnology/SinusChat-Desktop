@@ -1,9 +1,16 @@
 package pl.sinusoide.sinuschat.desktop
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import pl.sinusoide.sinuschat.desktop.call.CallEngine
 import pl.sinusoide.sinuschat.desktop.call.GroupCallEngine
+import java.security.SecureRandom
+import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
@@ -28,6 +35,13 @@ class GroupCallEngineTest {
         return check()
     }
 
+    private fun throughPhone(from: Node, peer: String, body: JsonObject): JsonObject {
+        if (body["t"]?.jsonPrimitive?.content != "offer" || body["r"] != null) return body
+        val key = Base64.getEncoder().encodeToString(ByteArray(32).also { SecureRandom().nextBytes(it) })
+        from.exec.execute { from.engine.onSignal(peer, buildJsonObject { put("t", "fkey"); put("k", key) }) }
+        return JsonObject(body + ("fk" to JsonPrimitive(key)))
+    }
+
     private fun <T> on(node: Node, block: () -> T): T = node.exec.submit<T> { block() }.get(10, TimeUnit.SECONDS)
 
     @Test
@@ -44,7 +58,7 @@ class GroupCallEngineTest {
                 exec = n.exec,
                 signal = { peer, body ->
                     signals.incrementAndGet()
-                    val wire = body.toString()
+                    val wire = throughPhone(n, peer, body).toString()
                     val target = byHash.getValue(peer)
                     target.exec.execute { target.engine.onSignal(n.hash, Json.parseToJsonElement(wire).jsonObject) }
                 },

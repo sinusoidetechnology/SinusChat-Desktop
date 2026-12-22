@@ -66,6 +66,7 @@ class PhoneLink(
         val APP_NAME: String = "SinusChat Desktop " + AppVersion.name
         const val DEFAULT_THEME = "default"
         private const val CONNECT_TIMEOUT_MS = 3_000
+        private const val MAX_FEATURES = 32
         private const val LOOP_MS = 2_000L
         @Volatile private var active: PhoneLink? = null
     }
@@ -102,7 +103,7 @@ class PhoneLink(
 
     fun setLanguage(code: String?) = updateDevice { it.copy(language = code) }
 
-    private val _theme = MutableStateFlow(device.theme ?: DEFAULT_THEME)
+    private val _theme = MutableStateFlow(pl.sinusoide.sinuschat.desktop.ui.Themes.normalize(device.theme ?: DEFAULT_THEME))
     val theme: StateFlow<String> = _theme
 
     fun setTheme(key: String) {
@@ -157,6 +158,20 @@ class PhoneLink(
         _safetyPrompts.value = on
     }
 
+    private val _linkCleaner = MutableStateFlow(device.linkCleaner)
+    val linkCleaner: StateFlow<Boolean> = _linkCleaner
+
+    fun setLinkCleaner(on: Boolean) {
+        updateDevice { it.copy(linkCleaner = on, linkCleanerRemember = if (on) it.linkCleanerRemember else false) }
+        _linkCleaner.value = on
+    }
+
+    val linkCleanerRemember: Boolean get() = device.linkCleanerRemember
+
+    fun rememberLinkCleaner() {
+        updateDevice { it.copy(linkCleanerRemember = true) }
+    }
+
     val pairedAt: Long get() = device.phone?.pairedAt ?: 0L
 
     data class Profile(val name: String, val color: String, val avatar: String)
@@ -172,6 +187,9 @@ class PhoneLink(
     private val _shield = MutableStateFlow(Shield())
     val shield: StateFlow<Shield> = _shield
 
+    private val _features = MutableStateFlow<Set<String>?>(null)
+    val features: StateFlow<Set<String>?> = _features
+
     private val _privacy = MutableStateFlow<LinkFrame.PrivacyState?>(null)
     val privacy: StateFlow<LinkFrame.PrivacyState?> = _privacy
 
@@ -185,7 +203,7 @@ class PhoneLink(
         _profile.value = profileOf(device)
         if (adoptTheme) {
             adoptTheme = false
-            if (f.theme in pl.sinusoide.sinuschat.desktop.ui.Themes.ORDER && f.theme != _theme.value) setTheme(f.theme)
+            if (f.theme in pl.sinusoide.sinuschat.desktop.ui.Themes.available() && f.theme != _theme.value) setTheme(f.theme)
         }
     }
 
@@ -271,6 +289,7 @@ class PhoneLink(
 
     @Volatile var frameListener: ((LinkFrame) -> Unit)? = null
     @Volatile var onLinkUp: (() -> Unit)? = null
+    @Volatile var onHello: (() -> Unit)? = null
     @Volatile var onForgotten: (() -> Unit)? = null
     @Volatile var onUnpaired: (() -> Unit)? = null
     @Volatile var onLinkDown: (() -> Unit)? = null
@@ -410,6 +429,7 @@ class PhoneLink(
         updateDevice { it.copy(phone = phone) }
         _manualResult.value = ManualResult.NONE
         val conn = LinkConnection(socket, channel, listener)
+        _features.value = null
         connection = conn
         _notice.value = null
         _state.value = LinkState.Connected(phone.name)
@@ -428,6 +448,8 @@ class PhoneLink(
                     val name = frame.name.trim().take(64).ifEmpty { phone.name }
                     updateDevice { d -> d.phone?.let { d.copy(phone = it.copy(name = name)) } ?: d }
                     _state.value = LinkState.Connected(name)
+                    _features.value = frame.features.take(MAX_FEATURES).toSet()
+                    onHello?.invoke()
                 }
                 is LinkFrame.ProximityState -> _proximityState.value = frame.state
                 is LinkFrame.ProximitySetup -> _proximitySetup.tryEmit(frame)
@@ -455,6 +477,7 @@ class PhoneLink(
             }
             if (this@PhoneLink.connection !== connection) return
             this@PhoneLink.connection = null
+            _features.value = null
             onLinkDown?.invoke()
             _searchingSince.value = System.currentTimeMillis()
             val phone = device.phone ?: return

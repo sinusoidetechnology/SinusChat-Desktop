@@ -15,7 +15,14 @@ class SafeStrings(
     val thisFile: String,
     val section: String,
     val toggle: String,
-    val toggleDesc: String
+    val toggleDesc: String,
+    val trackerTitle: String,
+    val trackerMsg: String,
+    val trackerYes: String,
+    val trackerRemember: String,
+    val trackerNo: String,
+    val trackerToggle: String,
+    val trackerToggleDesc: String
 ) {
     companion object {
         val PL = SafeStrings(
@@ -33,7 +40,14 @@ class SafeStrings(
             thisFile = "ten plik",
             section = "Bezpieczeństwo",
             toggle = "Informuj o potencjalnym zagrożeniu",
-            toggleDesc = "Ostrzeżenie, zanim SinusChat otworzy coś poza aplikacją albo zapisze plik na komputerze"
+            toggleDesc = "Ostrzeżenie, zanim SinusChat otworzy coś poza aplikacją albo zapisze plik na komputerze",
+            trackerTitle = "Wykryto tracker w linku",
+            trackerMsg = "Ten link zawiera dodatki śledzące. Dzięki nim serwis może sprawdzić, kto go udostępnił i ile osób go otworzyło. Wysłać link bez trackera?",
+            trackerYes = "Tak",
+            trackerRemember = "Tak i zapamiętaj",
+            trackerNo = "Nie, wyślij jak jest",
+            trackerToggle = "Usuwaj trackery z linków",
+            trackerToggleDesc = "Przed wysłaniem linku z TikToka, YouTube, Instagrama i innych serwisów usuwa dodatki, po których serwis rozpoznaje, kto go udostępnił."
         )
         val EN = SafeStrings(
             linkTitle = { "SinusChat wants to open $it" },
@@ -50,7 +64,14 @@ class SafeStrings(
             thisFile = "this file",
             section = "Safety",
             toggle = "Warn about potential risks",
-            toggleDesc = "A warning before SinusChat opens something outside the app or saves a file to this computer"
+            toggleDesc = "A warning before SinusChat opens something outside the app or saves a file to this computer",
+            trackerTitle = "Tracker found in link",
+            trackerMsg = "This link contains tracking parts. They let the service see who shared it and how many people opened it. Send the link without the tracker?",
+            trackerYes = "Yes",
+            trackerRemember = "Yes, and remember",
+            trackerNo = "No, send as is",
+            trackerToggle = "Remove trackers from links",
+            trackerToggleDesc = "Before sending a link from TikTok, YouTube, Instagram and other services, removes the parts that tell the service who shared it."
         )
         val CS = SafeStrings(
             linkTitle = { "SinusChat chce otevřít stránku $it" },
@@ -67,7 +88,14 @@ class SafeStrings(
             thisFile = "tento soubor",
             section = "Bezpečnost",
             toggle = "Upozorňovat na možná rizika",
-            toggleDesc = "Varování dřív, než SinusChat otevře něco mimo aplikaci nebo uloží soubor do počítače"
+            toggleDesc = "Varování dřív, než SinusChat otevře něco mimo aplikaci nebo uloží soubor do počítače",
+            trackerTitle = "V odkazu je sledovací prvek",
+            trackerMsg = "Tento odkaz obsahuje sledovací části. Služba díky nim zjistí, kdo ho sdílel a kolik lidí ho otevřelo. Poslat odkaz bez sledování?",
+            trackerYes = "Ano",
+            trackerRemember = "Ano a zapamatovat",
+            trackerNo = "Ne, poslat tak, jak je",
+            trackerToggle = "Odstraňovat sledování z odkazů",
+            trackerToggleDesc = "Před odesláním odkazu z TikToku, YouTube, Instagramu a dalších služeb odstraní části, podle kterých služba pozná, kdo ho sdílel."
         )
         val UK = SafeStrings(
             linkTitle = { "SinusChat хоче відкрити сайт $it" },
@@ -84,7 +112,14 @@ class SafeStrings(
             thisFile = "цей файл",
             section = "Безпека",
             toggle = "Попереджати про потенційну загрозу",
-            toggleDesc = "Попередження перед тим, як SinusChat відкриє щось поза застосунком або збереже файл на комп’ютері"
+            toggleDesc = "Попередження перед тим, як SinusChat відкриє щось поза застосунком або збереже файл на комп’ютері",
+            trackerTitle = "У посиланні є трекер",
+            trackerMsg = "Це посилання містить частини для стеження. З ними сервіс бачить, хто ним поділився і скільки людей його відкрило. Надіслати посилання без трекера?",
+            trackerYes = "Так",
+            trackerRemember = "Так і запам'ятати",
+            trackerNo = "Ні, надіслати як є",
+            trackerToggle = "Видаляти трекери з посилань",
+            trackerToggleDesc = "Перед надсиланням посилання з TikTok, YouTube, Instagram та інших сервісів видаляє частини, за якими сервіс знає, хто ним поділився."
         )
         val DE = SafeStrings(
             linkTitle = { "SinusChat möchte die Seite $it öffnen" },
@@ -101,7 +136,14 @@ class SafeStrings(
             thisFile = "diese Datei",
             section = "Sicherheit",
             toggle = "Vor möglichen Risiken warnen",
-            toggleDesc = "Ein Hinweis, bevor SinusChat etwas außerhalb der App öffnet oder eine Datei auf dem Computer speichert"
+            toggleDesc = "Ein Hinweis, bevor SinusChat etwas außerhalb der App öffnet oder eine Datei auf dem Computer speichert",
+            trackerTitle = "Tracker im Link gefunden",
+            trackerMsg = "Dieser Link enthält Tracking-Teile. Damit sieht der Dienst, wer ihn geteilt hat und wie viele ihn geöffnet haben. Link ohne Tracker senden?",
+            trackerYes = "Ja",
+            trackerRemember = "Ja, und merken",
+            trackerNo = "Nein, so senden",
+            trackerToggle = "Tracker aus Links entfernen",
+            trackerToggleDesc = "Entfernt vor dem Senden von Links von TikTok, YouTube, Instagram und anderen Diensten die Teile, an denen der Dienst erkennt, wer sie geteilt hat."
         )
         val ZH = SafeStrings(
             linkTitle = { "SinusChat 想要開啟 $it" },
@@ -118,7 +160,14 @@ class SafeStrings(
             thisFile = "此檔案",
             section = "安全",
             toggle = "提醒潛在風險",
-            toggleDesc = "在 SinusChat 開啟應用程式以外的內容或將檔案儲存到電腦之前發出提醒"
+            toggleDesc = "在 SinusChat 開啟應用程式以外的內容或將檔案儲存到電腦之前發出提醒",
+            trackerTitle = "連結中有追蹤器",
+            trackerMsg = "這個連結含有追蹤用的部分，服務可以藉此知道是誰分享的、有多少人開啟。要傳送不含追蹤器的連結嗎？",
+            trackerYes = "是",
+            trackerRemember = "是，並記住",
+            trackerNo = "否，照原樣傳送",
+            trackerToggle = "移除連結中的追蹤器",
+            trackerToggleDesc = "傳送來自 TikTok、YouTube、Instagram 等服務的連結前，移除讓服務得知分享者身分的部分。"
         )
 
         fun of(chat: ChatStrings): SafeStrings = when (chat) {

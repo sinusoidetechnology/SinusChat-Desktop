@@ -19,7 +19,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -40,6 +39,8 @@ import pl.sinusoide.sinuschat.desktop.i18n.LocalChatStrings
 import pl.sinusoide.sinuschat.desktop.ui.SinusColors
 import pl.sinusoide.sinuschat.link.ChatSummary
 import pl.sinusoide.sinuschat.link.LinkFrame
+import pl.sinusoide.sinuschat.desktop.ui.lift
+import pl.sinusoide.sinuschat.desktop.ui.paper
 
 internal enum class ChatListSheet { MUTE, NICK, BLOCK, DELETE }
 
@@ -85,7 +86,7 @@ internal fun ChatRowMenu(store: ChatStore, chat: ChatSummary, at: IntOffset, onD
     val shape = RoundedCornerShape(SinusColors.radius(20.dp))
     Popup(popupPositionProvider = AtPoint(at), onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
         Column(
-            Modifier.padding(4.dp).widthIn(min = 220.dp).width(IntrinsicSize.Max)
+            Modifier.paper().padding(4.dp).widthIn(min = 220.dp).width(IntrinsicSize.Max)
                 .graphicsLayer {
                     alpha = k.value.coerceIn(0f, 1f)
                     val sc = 0.85f + 0.15f * k.value
@@ -93,7 +94,7 @@ internal fun ChatRowMenu(store: ChatStore, chat: ChatSummary, at: IntOffset, onD
                     scaleY = sc
                     transformOrigin = TransformOrigin(0f, 0f)
                 }
-                .shadow(if (SinusColors.palette.backdrop) 0.dp else 14.dp, shape).clip(shape)
+                .lift(if (SinusColors.palette.backdrop) 0.dp else 14.dp, shape).clip(shape)
                 .background(sheetFill).border(1.dp, sheetStroke, shape).padding(6.dp)
         ) {
             items.forEachIndexed { i, item -> MenuRow(item, i, onDismiss) }
@@ -112,7 +113,7 @@ internal fun ChatListDialog(store: ChatStore, chat: ChatSummary, sheet: ChatList
     val contact by store.contact.collectAsState()
     LaunchedEffect(chat.id, sheet) { if (sheet == ChatListSheet.NICK) store.requestContact(chat.id) }
     Popup(popupPositionProvider = WholeWindow, onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
-        Box(Modifier.requiredSize(with(density) { window.width.toDp() }, with(density) { window.height.toDp() })) {
+        Box(Modifier.requiredSize(with(density) { window.width.toDp() }, with(density) { window.height.toDp() }).paper()) {
             when (sheet) {
                 ChatListSheet.MUTE -> ChoiceDialog(
                     cs.mute, cs.muteDesc,

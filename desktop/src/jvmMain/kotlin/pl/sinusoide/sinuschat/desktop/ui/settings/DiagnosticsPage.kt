@@ -81,11 +81,13 @@ import pl.sinusoide.sinuschat.desktop.ui.icons.SinusIcon
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import pl.sinusoide.sinuschat.desktop.ui.edge
+import pl.sinusoide.sinuschat.desktop.ui.paper
 
 private const val HELP_URL = "https://sinusoide.pl/pomoc.html"
-private val dGreen = Color(0xFF3FB97A)
-private val dRed = Color(0xFFE5484D)
-private val dOrange = Color(0xFFE67E22)
+private val dGreen: Color get() = SinusColors.ink(Color(0xFF3FB97A))
+private val dRed: Color get() = SinusColors.ink(Color(0xFFE5484D))
+private val dOrange: Color get() = SinusColors.ink(Color(0xFFE67E22))
 
 internal fun problemsLabel(ds: DiagStrings, lang: String, n: Int): String {
     val mod10 = n % 10
@@ -182,7 +184,7 @@ internal fun DiagnosticsPage(link: PhoneLink, store: ChatStore?, lock: LockManag
     val problems = (list?.count { it.state == State.PROBLEM } ?: 0) + (if (version?.state == State.PROBLEM) 1 else 0)
     Spacer(Modifier.height(8.dp))
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(SinusColors.radius(20.dp))).background(SinusColors.card)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(SinusColors.radius(20.dp))).background(SinusColors.card).edge(RoundedCornerShape(SinusColors.radius(20.dp)))
             .padding(horizontal = 20.dp, vertical = 22.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -419,6 +421,7 @@ private fun DolphinEgg(onClose: () -> Unit) {
     Popup(popupPositionProvider = FullWindow, onDismissRequest = onClose, properties = PopupProperties(focusable = true)) {
         Box(
             Modifier.requiredSize(with(density) { window.width.toDp() }, with(density) { window.height.toDp() })
+                .paper(grain = true)
                 .background(SinusColors.backgroundSolid)
                 .onSizeChanged { area = it }
                 .focusRequester(focus).focusable()

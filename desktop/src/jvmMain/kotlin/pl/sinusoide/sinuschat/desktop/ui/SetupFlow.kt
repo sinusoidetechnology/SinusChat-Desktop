@@ -1,5 +1,6 @@
 package pl.sinusoide.sinuschat.desktop.ui
 
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -121,16 +122,26 @@ fun SetupButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit
 fun IconAction(icon: String, description: String, tint: Color = SinusColors.text, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val hover = remember { MutableInteractionSource() }
     val hovered by hover.collectIsHoveredAsState()
+    val aero = pl.sinusoide.sinuschat.desktop.ui.aero.Aero.on
     Box(
         modifier
             .size(44.dp)
-            .clip(CircleShape)
-            .background(if (hovered) Color.White.copy(alpha = 0.08f) else Color.Transparent)
+            .then(
+                if (aero) Modifier.padding(3.dp).drawBehind {
+                    with(pl.sinusoide.sinuschat.desktop.ui.aero.AeroKitDraw) { highlight(false, hovered, 4.dp.toPx()) }
+                }
+                else Modifier.clip(CircleShape).background(if (hovered) Color.White.copy(alpha = 0.08f) else Color.Transparent)
+            )
             .clickable(interactionSource = hover, indication = null, onClick = onClick)
             .pointerHoverIcon(PointerIcon.Hand),
         contentAlignment = Alignment.Center
     ) {
-        SinusIcon(icon, tint, Modifier.size(24.dp), description)
+        if (aero) {
+            val base = if (pl.sinusoide.sinuschat.desktop.ui.aero.Aero.isNeutral(tint)) pl.sinusoide.sinuschat.desktop.ui.aero.Aero.iconColor(icon) ?: tint else tint
+            pl.sinusoide.sinuschat.desktop.ui.aero.AeroIcon(icon, base, Modifier.size(24.dp), description)
+        } else {
+            SinusIcon(icon, tint, Modifier.size(24.dp), description)
+        }
     }
 }
 

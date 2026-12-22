@@ -30,7 +30,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
+import pl.sinusoide.sinuschat.desktop.ui.anim.SineLoader
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -73,7 +73,7 @@ fun UpdateOverlay(updater: DesktopUpdater, onExit: () -> Unit) {
 }
 
 @Composable
-private fun UpdateScreen(updater: DesktopUpdater, onExit: () -> Unit) {
+internal fun UpdateScreen(updater: DesktopUpdater, onExit: () -> Unit) {
     val chat = LocalChatStrings.current
     val us = remember(chat) { UpdateStrings.of(chat) }
     val state by updater.state.collectAsState()
@@ -97,7 +97,7 @@ private fun UpdateScreen(updater: DesktopUpdater, onExit: () -> Unit) {
         ) {
             when (val s = state) {
                 UpdateState.Idle, UpdateState.Checking, UpdateState.Disabled -> {
-                    CircularProgressIndicator(color = SinusColors.primary, strokeWidth = 3.dp, modifier = Modifier.size(44.dp))
+                    SineLoader(SinusColors.primary, Modifier.size(44.dp))
                     Text(us.checking, color = SinusColors.textSecondary, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 16.dp))
                 }
                 UpdateState.Unknown -> {

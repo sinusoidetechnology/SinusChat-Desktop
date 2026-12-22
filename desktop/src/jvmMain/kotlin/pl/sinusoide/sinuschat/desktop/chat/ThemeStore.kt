@@ -17,6 +17,8 @@ import java.util.concurrent.TimeUnit
 class ThemeStore(
     private val link: PhoneLink,
     private val media: MediaStore,
+    private val cache: ChatCache,
+    private val blobs: BlobCache,
     private val emit: (ChatEvent) -> Unit
 ) {
 
@@ -48,7 +50,7 @@ class ThemeStore(
 
     private class Pending(val ok: String?, val fail: String?)
 
-    private val _info = MutableStateFlow<Map<String, LinkFrame.ChatThemeInfo>>(emptyMap())
+    private val _info = MutableStateFlow(cache.loadThemes().associateBy { it.conv })
     val info: StateFlow<Map<String, LinkFrame.ChatThemeInfo>> = _info
 
     private val _custom = MutableStateFlow<Map<String, Pair<Long, ImageBitmap>>>(emptyMap())
@@ -60,6 +62,22 @@ class ThemeStore(
     private val pending = ConcurrentHashMap<String, Pending>()
     private val fetching = ConcurrentHashMap<String, Long>()
     private val exec = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "themes").apply { isDaemon = true } }
+
+    init {
+        val saved = _info.value.values.filter { it.id == CUSTOM }
+        if (saved.isNotEmpty()) exec.execute {
+            for (i in saved) {
+                val img = blobs.get(imageKey(i.conv, i.stamp))?.let { media.decode(it) } ?: continue
+                _custom.update { if (it[i.conv]?.first == i.stamp) it else it + (i.conv to (i.stamp to img)) }
+            }
+        }
+    }
+
+    private fun imageKey(conv: String, stamp: Long) = "theme:$conv:$stamp"
+
+    private fun persist() {
+        cache.saveThemes(_info.value.values.toList())
+    }
 
     fun request(conv: String) {
         link.send(LinkFrame.ChatThemeRequest(conv))
@@ -154,6 +172,7 @@ class ThemeStore(
             fetching.remove(info.conv)
             if (r !is MediaStore.Result.Bytes) return@fetch
             val img = media.decode(r.data) ?: return@fetch
+            _info.value[info.conv]?.takeIf { it.id == CUSTOM && it.stamp == info.stamp }?.let { exec.execute { blobs.put(imageKey(info.conv, info.stamp), r.data) } }
             _custom.update { it + (info.conv to (info.stamp to img)) }
         }
     }
@@ -161,7 +180,12 @@ class ThemeStore(
     fun onFrame(frame: LinkFrame): Boolean {
         when (frame) {
             is LinkFrame.ChatThemeInfo -> {
+                val old = _info.value[frame.conv]
                 _info.update { it + (frame.conv to frame) }
+                if (old != frame) {
+                    persist()
+                    if (old?.id == CUSTOM && (frame.id != CUSTOM || frame.stamp != old.stamp)) exec.execute { blobs.remove(imageKey(old.conv, old.stamp)) }
+                }
                 if (frame.id == CUSTOM) fetchCustom(frame)
             }
             is LinkFrame.ChatThemeResult -> {
@@ -176,7 +200,9 @@ class ThemeStore(
     }
 
     fun forget(conv: String) {
+        _info.value[conv]?.takeIf { it.id == CUSTOM }?.let { old -> exec.execute { blobs.remove(imageKey(old.conv, old.stamp)) } }
         _info.update { it - conv }
+        persist()
         _custom.update { it - conv }
     }
 

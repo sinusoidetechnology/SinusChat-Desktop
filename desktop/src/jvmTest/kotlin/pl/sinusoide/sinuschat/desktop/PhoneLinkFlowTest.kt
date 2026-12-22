@@ -31,6 +31,7 @@ class PhoneLinkFlowTest {
         val received = CopyOnWriteArrayList<LinkFrame>()
         @Volatile var connection: LinkConnection? = null
         @Volatile var handler: ((LinkConnection, LinkFrame) -> Unit)? = null
+        @Volatile var features: List<String> = emptyList()
 
         init {
             thread(isDaemon = true) {
@@ -54,7 +55,7 @@ class PhoneLinkFlowTest {
                         })
                         connection = c
                         c.start()
-                        c.send(LinkFrame.Hello("Testowy telefon", "test"))
+                        c.send(LinkFrame.Hello("Testowy telefon", "test", features = features))
                     }.onFailure { runCatching { s.close() } }
                 }
             }

@@ -170,7 +170,7 @@ fun ConnectedHop(ink: Color, accent: Color, modifier: Modifier = Modifier) {
         if (glowK > 0f) {
             drawCircle(
                 androidx.compose.ui.graphics.Brush.radialGradient(
-                    0f to accent.copy(alpha = 0.12f), 0.55f to accent.copy(alpha = 0.035f), 1f to Color.Transparent,
+                    0f to pl.sinusoide.sinuschat.desktop.ui.Paper.glow(accent.copy(alpha = 0.12f)), 0.55f to pl.sinusoide.sinuschat.desktop.ui.Paper.glow(accent.copy(alpha = 0.035f)), 1f to Color.Transparent,
                     center = center, radius = radius
                 ),
                 radius, center, alpha = glowK

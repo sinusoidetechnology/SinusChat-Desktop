@@ -65,5 +65,13 @@ object VectorIcons {
 
 @Composable
 fun SinusIcon(name: String, tint: Color, modifier: Modifier = Modifier, contentDescription: String? = null) {
-    Icon(rememberVectorPainter(VectorIcons.vector(name)), contentDescription, modifier, tint)
+    if (pl.sinusoide.sinuschat.desktop.ui.aero.Aero.on &&
+        (tint == pl.sinusoide.sinuschat.desktop.ui.SinusColors.textSecondary || tint == pl.sinusoide.sinuschat.desktop.ui.SinusColors.textMuted)) {
+        val glossy = pl.sinusoide.sinuschat.desktop.ui.aero.Aero.iconColor(name)
+        if (glossy != null) {
+            pl.sinusoide.sinuschat.desktop.ui.aero.AeroIcon(name, glossy, modifier, contentDescription)
+            return
+        }
+    }
+    Icon(rememberVectorPainter(VectorIcons.vector(name)), contentDescription, modifier, pl.sinusoide.sinuschat.desktop.ui.SinusColors.ink(tint))
 }

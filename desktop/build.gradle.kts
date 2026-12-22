@@ -18,8 +18,8 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-val appVersion = "1.1.1"
-val appBuild = 3
+val appVersion = "1.2"
+val appBuild = 4
 
 val hostOs = System.getProperty("os.name").lowercase()
 val hostArm = System.getProperty("os.arch").lowercase().let { it == "aarch64" || it == "arm64" }

@@ -36,7 +36,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -67,6 +66,8 @@ import pl.sinusoide.sinuschat.link.ChatMessage
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import pl.sinusoide.sinuschat.desktop.ui.lift
+import pl.sinusoide.sinuschat.desktop.ui.edge
 
 internal object ReactionEmojis {
     val FACES = listOf(
@@ -93,7 +94,7 @@ internal object ReactionEmojis {
 private val pinDate = DateTimeFormatter.ofPattern("dd.MM HH:mm")
 
 @Composable
-private fun DialogCard(maxWidth: Int, maxHeight: Int, content: @Composable ColumnScope.() -> Unit) {
+internal fun DialogCard(maxWidth: Int, maxHeight: Int, content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(SinusColors.radius(22.dp))
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
@@ -103,7 +104,7 @@ private fun DialogCard(maxWidth: Int, maxHeight: Int, content: @Composable Colum
                 .fillMaxWidth()
                 .heightIn(max = maxHeight.dp)
                 .dialogIn()
-                .shadow(if (SinusColors.palette.backdrop) 0.dp else 16.dp, shape)
+                .lift(if (SinusColors.palette.backdrop) 0.dp else 16.dp, shape)
                 .clip(shape)
                 .background(sheetFill)
                 .border(1.dp, sheetStroke, shape)
@@ -349,7 +350,7 @@ internal fun TranslatePill(offer: pl.sinusoide.sinuschat.link.LinkFrame.Translat
     val ts = pl.sinusoide.sinuschat.desktop.i18n.TranslateStrings.of(LocalChatStrings.current)
     val shape = RoundedCornerShape(26.dp)
     Row(
-        Modifier.padding(horizontal = 12.dp).shadow(6.dp, shape).clip(shape).background(SinusColors.surfaceVariant)
+        Modifier.padding(horizontal = 12.dp).lift(6.dp, shape).clip(shape).background(SinusColors.surfaceVariant).edge(shape)
             .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -398,7 +399,7 @@ internal fun TranslateSendDialog(
                     }
                 }
                 Column(
-                    Modifier.padding(top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(SinusColors.radius(18.dp))).background(SinusColors.surfaceVariant)
+                    Modifier.padding(top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(SinusColors.radius(18.dp))).background(SinusColors.surfaceVariant).edge(RoundedCornerShape(SinusColors.radius(18.dp)))
                         .padding(horizontal = 16.dp, vertical = 14.dp)
                 ) {
                     Text(ts.sendYours.uppercase(), color = SinusColors.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.66.sp)

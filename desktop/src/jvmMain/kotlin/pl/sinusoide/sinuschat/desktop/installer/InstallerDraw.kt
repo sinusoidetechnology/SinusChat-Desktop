@@ -4,7 +4,6 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -166,10 +165,8 @@ private const val BIN = "M7,21q-0.82,0-1.41-0.59T5,19V6H4V4H9V3h6V4h5V6H19V19q0,
 private const val CROSS = "M9.4,16.5L12,13.9l2.6,2.6L16,15.1l-2.6-2.6L16,9.9L14.6,8.5L12,11.1L9.4,8.5L8,9.9l2.6,2.6L8,15.1l1.4,1.4Z"
 
 @Composable
-fun BinDraw(ink: Color, done: Boolean, modifier: Modifier = Modifier) {
-    val ms by rememberElapsedMs()
-    val doneAt = remember { floatArrayOf(-1f) }
-    val finished = androidx.compose.runtime.rememberUpdatedState(done)
+fun BinDraw(ink: Color, modifier: Modifier = Modifier) {
+    val ms by rememberElapsedMs(1500f)
     Spacer(modifier.drawWithCache {
         val bin = parse(BIN)
         val cross = parse(CROSS)
@@ -185,11 +182,9 @@ fun BinDraw(ink: Color, done: Boolean, modifier: Modifier = Modifier) {
                 withTransform({ scale(s, s, content.center) }) {
                     drawPath(bin, ink.copy(alpha = ink.alpha * appear(t)))
                 }
-                if (finished.value && doneAt[0] < 0f) doneAt[0] = t
-                val at = doneAt[0]
-                if (at >= 0f) {
-                    val k1 = pen.transform(Motion.span(t - at, 0f, 450f))
-                    val k2 = pen.transform(Motion.span(t - at, 350f, 800f))
+                val k1 = pen.transform(Motion.span(t, 380f, 830f))
+                val k2 = pen.transform(Motion.span(t, 730f, 1180f))
+                if (k1 > 0f) {
                     clipPath(cross) {
                         arm1.draw(this, k1, ink, stroke)
                         arm2.draw(this, k2, ink, stroke)

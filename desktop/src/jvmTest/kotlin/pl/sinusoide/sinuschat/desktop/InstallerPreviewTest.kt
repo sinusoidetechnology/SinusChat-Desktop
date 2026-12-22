@@ -21,9 +21,8 @@ class InstallerPreviewTest {
         if (System.getenv("SINUSCHAT_INSTALLER_ART") == null) return
         val out = File("build/preview/installer").apply { mkdirs() }
         val shots = listOf("WELCOME", "TERMS", "LANGUAGE", "OPTIONS", "INSTALLING", "DONE", "CHOICE", "CONFIRM", "REMOVING", "REMOVED")
-        for (name in shots + "BIN_DONE") {
-            val step = if (name == "BIN_DONE") "REMOVING" else name
-            val scene = ImageComposeScene(820, 540, Density(1f)) { InstallerPreview(step, AppLanguage.PL, binDone = name == "BIN_DONE") }
+        for (name in shots) {
+            val scene = ImageComposeScene(820, 540, Density(1f)) { InstallerPreview(name, AppLanguage.PL) }
             try {
                 var t = 0L
                 while (t < 3200L) {

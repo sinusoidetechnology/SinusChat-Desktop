@@ -141,6 +141,13 @@ class MediaStore(private val link: PhoneLink, private val blobs: BlobCache, val 
         _thumbs.update { it - msg }
     }
 
+    fun forget(msg: String) {
+        dropPreview(msg)
+        blobs.remove(thumbKey(msg))
+        blobs.remove(fullKey(msg))
+        for (key in listOf(MediaVault.fileKey(msg), MediaVault.voiceKey(msg))) if (vault.has(key)) vault.remove(key)
+    }
+
     fun copyPreview(from: String, to: String) {
         _thumbs.value[from]?.let { publishThumb(to, it) }
     }

@@ -278,7 +278,7 @@ internal fun VideoStage(
                 }
                 if (loadError == null && onOpenElsewhere != null) {
                     Text(
-                        fs.openElsewhere, color = SinusColors.primary, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                        fs.openElsewhere, color = pl.sinusoide.sinuschat.desktop.ui.Paper.onDark(SinusColors.primary), fontSize = 14.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(top = 10.dp).clip(RoundedCornerShape(12.dp))
                             .clickable { onOpenElsewhere() }
                             .pointerHoverIcon(PointerIcon.Hand)
@@ -361,7 +361,7 @@ internal fun VideoStage(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    VoiceWave("video", fraction, state.playing, SinusColors.primary, Color(0x73FFFFFF), Modifier.fillMaxSize())
+                    VoiceWave("video", fraction, state.playing, pl.sinusoide.sinuschat.desktop.ui.Paper.onDark(SinusColors.primary), Color(0x73FFFFFF), Modifier.fillMaxSize())
                 }
                 TimeText("-" + MediaActions.formatDuration((duration - shownMs).coerceAtLeast(0L)))
             }

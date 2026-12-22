@@ -62,6 +62,8 @@ import pl.sinusoide.sinuschat.desktop.ui.SetupStep
 import pl.sinusoide.sinuschat.desktop.ui.SinusColors
 import pl.sinusoide.sinuschat.desktop.ui.SinusTheme
 import pl.sinusoide.sinuschat.desktop.ui.ThemeBackdrop
+import pl.sinusoide.sinuschat.desktop.ui.edge
+import pl.sinusoide.sinuschat.desktop.ui.paper
 import pl.sinusoide.sinuschat.desktop.ui.Themes
 import pl.sinusoide.sinuschat.desktop.ui.aero.AeroWindow
 import pl.sinusoide.sinuschat.desktop.ui.lock.PinMode
@@ -276,6 +278,7 @@ private fun runApp(
         if (canHide && link.notifyPrefs.value.background && link.setup.value.done) {
             shown = false
             lock.onHidden()
+            store.coverSecrets()
             if (!link.notifyPrefs.value.backgroundHint) {
                 tray.notify(runStrings.hintTitle, runStrings.hintText, silent = true)
                 link.updateNotify { it.copy(backgroundHint = true) }
@@ -306,7 +309,7 @@ private fun runApp(
         LaunchedEffect(palette, shown) {
             if (!shown || aero) return@LaunchedEffect
             delay(30)
-            pl.sinusoide.sinuschat.desktop.system.WindowChrome.apply(window, palette.surface, palette.backgroundSolid, palette.dark)
+            pl.sinusoide.sinuschat.desktop.system.WindowChrome.apply(window, palette.chrome, palette.backgroundSolid, palette.dark)
         }
         DisposableEffect(window) {
             window.minimumSize = java.awt.Dimension(900, 600)
@@ -355,6 +358,7 @@ private fun runApp(
             onDispose { toolkit.removeAWTEventListener(listener) }
         }
         val appLocked by lock.locked.collectAsState()
+        LaunchedEffect(windowState.isMinimized, appLocked) { if (windowState.isMinimized || appLocked) store.coverSecrets() }
         LaunchedEffect(focused, windowState.isMinimized, appLocked) {
             val blurredAt = System.currentTimeMillis()
             while (true) {
@@ -454,6 +458,7 @@ fun sendErrorText(error: String, s: ChatStrings): String = when (error) {
     LinkFrame.ERROR_NO_KEY -> s.errNoKey
     LinkFrame.ERROR_LOCKED -> s.phoneLockedTitle
     ChatStore.ERROR_OFFLINE -> s.errOffline
+    ChatStore.ERROR_OLD_PHONE -> pl.sinusoide.sinuschat.desktop.i18n.AccountStrings.of(s).updatePhone
     else -> s.errFailed
 }
 
@@ -639,7 +644,7 @@ fun App(
             pl.sinusoide.sinuschat.desktop.ui.chat.MediaActions.cleanTemp()
             if (exceeded) toast = language.settings.wipeExceeded
         }
-        Box(Modifier.fillMaxSize().background(SinusColors.backgroundSolid)) {
+        Box(Modifier.fillMaxSize().paper(grain = true).background(SinusColors.backgroundSolid)) {
             if (SinusColors.palette.backdrop) ThemeBackdrop(Modifier.fillMaxSize())
             if (!setup.done || reveal != null) {
                 SetupFlow(
@@ -749,7 +754,7 @@ fun App(
                         .padding(bottom = 96.dp)
                         .widthIn(max = 600.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(SinusColors.surfaceHigh)
+                        .background(SinusColors.surfaceHigh).edge(RoundedCornerShape(14.dp))
                         .padding(start = 18.dp, end = if (shownFile != null) 8.dp else 18.dp, top = 12.dp, bottom = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {

@@ -2,10 +2,11 @@ package pl.sinusoide.sinuschat.desktop.ui.aero
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,15 +31,18 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -58,7 +62,7 @@ import java.awt.geom.RoundRectangle2D
 
 object AeroStyle {
     const val BAR = 30
-    const val FRAME = 7
+    const val FRAME = 8
     const val RADIUS = 8
 
     val font: FontFamily by lazy { systemFamily("Segoe UI") }
@@ -101,21 +105,172 @@ object AeroStyle {
         return out
     }
 
+    val glassTop = Color(0xFF8DB7E8)
+    val glassMid = Color(0xFF4C84CB)
+    val glassLow = Color(0xFF3F77C1)
+    private val dimTop = Color(0xFFC3D6EC)
+    private val dimMid = Color(0xFF9DB7D8)
+    private val dimLow = Color(0xFF93AFD3)
+
     internal fun DrawScope.glass(active: Boolean, bar: Float, paths: List<Pair<Path, Float>>) {
         val w = size.width
         val h = size.height
-        val top = if (active) Color(0xFFC6DDF6) else Color(0xFFE3ECF7)
-        val mid = if (active) Color(0xFF94B9E6) else Color(0xFFCADBF0)
-        val low = if (active) Color(0xFF86AEE0) else Color(0xFFC2D5EC)
+        val top = if (active) glassTop else dimTop
+        val mid = if (active) glassMid else dimMid
+        val low = if (active) glassLow else dimLow
         drawRect(Brush.verticalGradient(0f to top, 1f to mid, startY = 0f, endY = bar), size = Size(w, bar))
-        drawRect(Brush.verticalGradient(0f to mid, 1f to low, startY = bar, endY = maxOf(h, bar + 1f)), topLeft = Offset(0f, bar), size = Size(w, maxOf(0f, h - bar)))
-        val k = if (active) 1.5f else 0.8f
-        for ((path, a) in paths) drawPath(path, Color.White.copy(alpha = a * k))
-        drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.55f), 1f to Color.White.copy(alpha = 0f), startY = 0f, endY = bar * 0.55f), size = Size(w, bar * 0.55f))
+        drawRect(
+            Brush.verticalGradient(0f to mid, 1f to low, startY = bar, endY = maxOf(h, bar + 1f)),
+            topLeft = Offset(0f, bar), size = Size(w, maxOf(0f, h - bar))
+        )
+        val k = if (active) 1.6f else 0.9f
+        for ((path, a) in paths) drawPath(path, Color.White.copy(alpha = (a * k).coerceAtMost(1f)))
+        drawRect(
+            Brush.verticalGradient(0f to Color.White.copy(alpha = 0.50f), 1f to Color.White.copy(alpha = 0f), startY = 0f, endY = bar * 0.6f),
+            size = Size(w, bar * 0.6f)
+        )
     }
 }
 
-private enum class Glyph { MINIMIZE, MAXIMIZE, RESTORE, CLOSE }
+enum class CaptionGlyph { MINIMIZE, MAXIMIZE, RESTORE, CLOSE }
+
+private val glyphInk = Color(0xFF142640)
+
+internal fun DrawScope.captionGlyph(glyph: CaptionGlyph, cx: Float, cy: Float, strength: Float) {
+    val u = 1.dp.toPx()
+    val ink = glyphInk.copy(alpha = 0.78f * strength)
+    val white = Color.White.copy(alpha = 0.55f + 0.45f * strength)
+    fun px(v: Float) = kotlin.math.round(v)
+    if (glyph == CaptionGlyph.CLOSE) {
+        val ax = 4.1f * u
+        val ay = 3.6f * u
+        for ((color, width) in listOf(ink to 4.8f * u, white to 2.8f * u)) {
+            drawLine(color, Offset(cx - ax, cy - ay), Offset(cx + ax, cy + ay), strokeWidth = width, cap = StrokeCap.Square)
+            drawLine(color, Offset(cx + ax, cy - ay), Offset(cx - ax, cy + ay), strokeWidth = width, cap = StrokeCap.Square)
+        }
+        return
+    }
+    val bars: List<FloatArray> = when (glyph) {
+        CaptionGlyph.MINIMIZE -> listOf(floatArrayOf(-4.5f, 2.5f, 9f, 2.5f))
+        CaptionGlyph.MAXIMIZE -> listOf(
+            floatArrayOf(-5f, -4f, 10f, 2.5f), floatArrayOf(-5f, 3f, 10f, 1.2f),
+            floatArrayOf(-5f, -4f, 1.2f, 8.2f), floatArrayOf(3.8f, -4f, 1.2f, 8.2f)
+        )
+        else -> listOf(
+            floatArrayOf(-2f, -5f, 7.5f, 2f), floatArrayOf(4.3f, -5f, 1.2f, 6.2f), floatArrayOf(-2f, -5f, 1.2f, 2.6f),
+            floatArrayOf(2.2f, 0f, 3.3f, 1.2f),
+            floatArrayOf(-5.5f, -1.8f, 7.5f, 2.2f), floatArrayOf(-5.5f, 4.2f, 7.5f, 1.2f),
+            floatArrayOf(-5.5f, -1.8f, 1.2f, 7.2f), floatArrayOf(0.8f, -1.8f, 1.2f, 7.2f)
+        )
+    }
+    val ox = px(cx)
+    val oy = px(cy)
+    val outline = Path()
+    val fill = Path()
+    for (b in bars) {
+        outline.op(outline, Path().apply { addRect(Rect(ox + (b[0] - 1f) * u, oy + (b[1] - 1f) * u, ox + (b[0] + b[2] + 1f) * u, oy + (b[1] + b[3] + 1f) * u)) }, PathOperation.Union)
+        fill.op(fill, Path().apply { addRect(Rect(ox + b[0] * u, oy + b[1] * u, ox + (b[0] + b[2]) * u, oy + (b[1] + b[3]) * u)) }, PathOperation.Union)
+    }
+    drawPath(outline, ink)
+    drawPath(fill, white)
+}
+
+internal fun DrawScope.captionButtonArt(
+    glyph: CaptionGlyph, roundLeft: Boolean, roundRight: Boolean,
+    active: Boolean, hovered: Boolean, pressed: Boolean
+) {
+    val w = size.width
+    val h = size.height
+    val r = 4.5.dp.toPx()
+    val px = 1.dp.toPx()
+    fun rr(l: Float, t: Float, rt: Float, b: Float, rad: Float) = Path().apply {
+        addRoundRect(
+            RoundRect(
+                l, t, rt, b,
+                CornerRadius.Zero, CornerRadius.Zero,
+                if (roundRight) CornerRadius(rad) else CornerRadius.Zero,
+                if (roundLeft) CornerRadius(rad) else CornerRadius.Zero
+            )
+        )
+    }
+    val body = rr(0f, -r, w, h, r)
+    val close = glyph == CaptionGlyph.CLOSE
+    val red = close && (active || hovered || pressed)
+    val stops: List<Color> = when {
+        red && pressed -> listOf(Color(0xFFD48B79), Color(0xFFB0472D), Color(0xFF8A1C08), Color(0xFFA9341A))
+        red && hovered -> listOf(Color(0xFFF7B9A6), Color(0xFFEC7A5C), Color(0xFFD8381A), Color(0xFFF05A30))
+        red -> listOf(Color(0xFFE6AD9D), Color(0xFFD27D66), Color(0xFFC0462B), Color(0xFFC85A3E))
+        pressed -> listOf(Color(0xFF9EC2E8), Color(0xFF5A8FCC), Color(0xFF235A9E), Color(0xFF3F79BE))
+        hovered -> listOf(Color(0xFFE3F4FF), Color(0xFFA9DCFB), Color(0xFF4DB0F0), Color(0xFF7CD0FF))
+        active -> listOf(Color(0xCCE9F1FB), Color(0xB3C4D8EF), Color(0x998DAFDB), Color(0xA6A8C3E6))
+        else -> listOf(Color(0x8CF0F4FA), Color(0x73D9E3F0), Color(0x59BFCFE5), Color(0x66CBD8EA))
+    }
+    clipPath(body) {
+        drawRect(Brush.verticalGradient(0f to stops[0], 0.47f to stops[1], 0.53f to stops[2], 1f to stops[3]))
+        drawRect(
+            Brush.verticalGradient(0f to Color.White.copy(alpha = 0.55f), 1f to Color.White.copy(alpha = 0.06f), endY = h * 0.47f),
+            size = Size(w, h * 0.47f)
+        )
+        val glow = when {
+            pressed -> Color.Transparent
+            red && hovered -> Color(0xFFFFC2A0)
+            red -> Color(0xFFF08A68)
+            hovered -> Color(0xFFB8F2FF)
+            else -> Color.Transparent
+        }
+        if (glow != Color.Transparent) {
+            val c = Offset(w / 2f, h)
+            scale(w / h, 1f, c) {
+                drawCircle(
+                    Brush.radialGradient(0f to glow.copy(alpha = 0.95f), 0.55f to glow.copy(alpha = 0.35f), 1f to glow.copy(alpha = 0f), center = c, radius = h * 0.78f),
+                    h * 0.78f, c
+                )
+            }
+        }
+    }
+    clipRect(0f, 0f, w, h) {
+        drawPath(
+            rr(if (roundLeft) 1.5f * px else 0.5f * px, -r, w - 1.5f * px, h - 1.5f * px, r - px),
+            Color.White.copy(alpha = if (active || hovered) 0.62f else 0.40f), style = Stroke(px)
+        )
+        drawPath(
+            rr(if (roundLeft) px / 2f else -2f * px, -r, w - px / 2f, h - px / 2f, r - px / 2f),
+            if (red) Color(0xF2421410) else if (active) Color(0xF21B2F4C) else Color(0xB34E6280), style = Stroke(px)
+        )
+    }
+    captionGlyph(glyph, w / 2f, h / 2f + 0.5f * px, if (active || hovered || pressed) 1f else 0.55f)
+}
+
+@Composable
+fun AeroCaptionButtons(
+    active: Boolean,
+    maximized: Boolean,
+    onMinimize: () -> Unit,
+    onMaximize: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val h = if (maximized) 18 else 20
+    Row(modifier) {
+        CaptionButton(CaptionGlyph.MINIMIZE, 26, h, roundLeft = true, roundRight = false, active = active, onClick = onMinimize)
+        CaptionButton(if (maximized) CaptionGlyph.RESTORE else CaptionGlyph.MAXIMIZE, 27, h, roundLeft = false, roundRight = false, active = active, onClick = onMaximize)
+        CaptionButton(CaptionGlyph.CLOSE, 45, h, roundLeft = false, roundRight = true, active = active, onClick = onClose)
+    }
+}
+
+@Composable
+private fun CaptionButton(glyph: CaptionGlyph, width: Int, height: Int, roundLeft: Boolean, roundRight: Boolean, active: Boolean, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    val pressed by source.collectIsPressedAsState()
+    Canvas(
+        Modifier.size(width.dp, height.dp)
+            .hoverable(source)
+            .clickable(interactionSource = source, indication = null, onClick = onClick)
+    ) {
+        captionButtonArt(glyph, roundLeft, roundRight, active, hovered, pressed)
+    }
+}
 
 @Composable
 fun AeroCaption(
@@ -131,124 +286,41 @@ fun AeroCaption(
     val edge = if (maximized) 2.dp else (AeroStyle.FRAME - 1).dp
     Box(modifier.fillMaxWidth().height(AeroStyle.BAR.dp)) {
         Row(
-            Modifier.fillMaxSize().padding(start = edge + 3.dp, end = 110.dp),
+            Modifier.fillMaxSize().padding(start = edge + 2.dp, end = 112.dp, bottom = if (maximized) 0.dp else 1.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Image(icon, null, Modifier.size(16.dp))
-            Spacer(Modifier.width(7.dp))
-            val glow = if (active) 0.75f else 0.5f
+            Spacer(Modifier.width(6.dp))
             Text(
                 title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false).drawBehind {
-                    val c = Offset(size.width / 2f, size.height / 2f)
-                    val ry = size.height / 2f + 5.dp.toPx()
-                    val rx = size.width / 2f + 16.dp.toPx()
-                    scale(rx / ry, 1f, c) {
-                        drawCircle(
-                            Brush.radialGradient(
-                                0f to Color.White.copy(alpha = glow), 0.55f to Color.White.copy(alpha = glow * 0.6f), 1f to Color.White.copy(alpha = 0f),
-                                center = c, radius = ry
-                            ),
-                            ry, c
-                        )
-                    }
-                },
+                modifier = Modifier.weight(1f, fill = false).drawBehind { titleGlow(active) },
                 style = TextStyle(
-                    color = if (active) Color(0xFF0E1D30) else Color(0xFF5E6F85), fontSize = 12.5.sp, fontFamily = AeroStyle.font
+                    color = if (active) Color(0xFF000000) else Color(0xFF4D5A6B),
+                    fontSize = 12.sp, fontFamily = AeroStyle.font
                 )
             )
         }
-        Row(Modifier.align(Alignment.TopEnd).padding(end = edge, top = if (maximized) 0.dp else 1.dp)) {
-            CaptionButton(Glyph.MINIMIZE, 26, roundLeft = true, roundRight = false, active = active, onClick = onMinimize)
-            CaptionButton(if (maximized) Glyph.RESTORE else Glyph.MAXIMIZE, 27, roundLeft = false, roundRight = false, active = active, onClick = onMaximize)
-            CaptionButton(Glyph.CLOSE, 45, roundLeft = false, roundRight = true, active = active, onClick = onClose)
-        }
+        AeroCaptionButtons(
+            active, maximized, onMinimize, onMaximize, onClose,
+            Modifier.align(Alignment.TopEnd).padding(end = if (maximized) 2.dp else (AeroStyle.FRAME - 2).dp)
+        )
     }
 }
 
-@Composable
-private fun CaptionButton(glyph: Glyph, width: Int, roundLeft: Boolean, roundRight: Boolean, active: Boolean, onClick: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    val hovered by source.collectIsHoveredAsState()
-    val pressed by source.collectIsPressedAsState()
-    val close = glyph == Glyph.CLOSE
-    Canvas(
-        Modifier.size(width.dp, 20.dp).clickable(interactionSource = source, indication = null, onClick = onClick)
-    ) {
-        val w = size.width
-        val h = size.height
-        val r = 4.dp.toPx()
-        val px = 1.dp.toPx()
-        fun shape(inset: Float) = Path().apply {
-            addRoundRect(
-                RoundRect(
-                    inset, -r, w - inset, h - inset,
-                    CornerRadius.Zero, CornerRadius.Zero,
-                    if (roundRight) CornerRadius(r - inset) else CornerRadius.Zero,
-                    if (roundLeft) CornerRadius(r - inset) else CornerRadius.Zero
-                )
-            )
-        }
-        val outer = shape(px / 2f)
-        val red = close && (active || hovered || pressed)
-        val fill = when {
-            red && pressed -> listOf(Color(0xFFD9826C), Color(0xFFB2391E), Color(0xFF8E1F0A), Color(0xFFB03A1F))
-            red && hovered -> listOf(Color(0xFFFFB9A6), Color(0xFFF26A4C), Color(0xFFE0341A), Color(0xFFFF7A52))
-            red -> listOf(Color(0xFFE9A99A), Color(0xFFD2735C), Color(0xFFC0442B), Color(0xFFD0674B))
-            pressed -> listOf(Color(0xFF9CC0E6), Color(0xFF4F86C6), Color(0xFF2C5D9E), Color(0xFF4F86C6))
-            hovered -> listOf(Color(0xFFDFF3FF), Color(0xFF9CD6F8), Color(0xFF55B4EE), Color(0xFF8ED8FF))
-            active -> listOf(Color(0xFFE8F0FA), Color(0xFFC9DAEF), Color(0xFFAFC6E6), Color(0xFFC5D9F1))
-            else -> listOf(Color(0xFFF1F5FB), Color(0xFFE2EAF5), Color(0xFFD6E1F0), Color(0xFFE0E9F5))
-        }
-        clipPath(outer) {
-            drawRect(Brush.verticalGradient(0f to fill[0], 0.48f to fill[1], 0.52f to fill[2], 1f to fill[3]))
-            drawRect(
-                Brush.verticalGradient(0f to Color.White.copy(alpha = 0.5f), 1f to Color.White.copy(alpha = 0.08f), endY = h * 0.48f),
-                size = Size(w, h * 0.48f)
-            )
-            if (hovered && !pressed) {
-                drawCircle(
-                    Brush.radialGradient(0f to Color.White.copy(alpha = 0.55f), 1f to Color.White.copy(alpha = 0f), center = Offset(w / 2f, h), radius = w * 0.6f),
-                    w * 0.6f, Offset(w / 2f, h)
-                )
-            }
-        }
-        drawPath(shape(px * 1.5f), Color.White.copy(alpha = if (active) 0.55f else 0.4f), style = Stroke(px))
-        drawPath(outer, if (active) Color(0xFF3B5578).copy(alpha = 0.9f) else Color(0xFF8193AB), style = Stroke(px))
-        if (!close) drawLine(Color(0xFF3B5578).copy(alpha = if (active) 0.55f else 0.35f), Offset(w - px / 2f, 0f), Offset(w - px / 2f, h), px)
-        glyph(glyph, if (active || hovered) 1f else 0.6f)
-    }
-}
-
-private fun DrawScope.glyph(glyph: Glyph, strength: Float) {
-    val u = 1.dp.toPx()
-    val cx = size.width / 2f
-    val cy = size.height / 2f + 0.5f * u
-    val dark = Color(0xFF1C2B40).copy(alpha = 0.75f * strength)
-    val white = Color.White.copy(alpha = strength)
-    if (glyph == Glyph.CLOSE) {
-        val a = 4.2f * u
-        drawLine(dark, Offset(cx - a, cy - a), Offset(cx + a, cy + a), strokeWidth = 4.6f * u, cap = StrokeCap.Square)
-        drawLine(dark, Offset(cx + a, cy - a), Offset(cx - a, cy + a), strokeWidth = 4.6f * u, cap = StrokeCap.Square)
-        drawLine(white, Offset(cx - a, cy - a), Offset(cx + a, cy + a), strokeWidth = 2.6f * u, cap = StrokeCap.Square)
-        drawLine(white, Offset(cx + a, cy - a), Offset(cx - a, cy + a), strokeWidth = 2.6f * u, cap = StrokeCap.Square)
-        return
-    }
-    val bars = when (glyph) {
-        Glyph.MINIMIZE -> listOf(floatArrayOf(-4.5f, 2f, 9f, 3f))
-        Glyph.MAXIMIZE -> listOf(
-            floatArrayOf(-4.5f, -4f, 9f, 3f), floatArrayOf(-4.5f, 3f, 9f, 1.4f),
-            floatArrayOf(-4.5f, -4f, 1.4f, 8.4f), floatArrayOf(3.1f, -4f, 1.4f, 8.4f)
-        )
-        else -> listOf(
-            floatArrayOf(-2f, -5f, 7f, 2f), floatArrayOf(3.6f, -5f, 1.4f, 6f),
-            floatArrayOf(-2f, -5f, 1.4f, 3f), floatArrayOf(2f, -0.4f, 3f, 1.4f),
-            floatArrayOf(-5f, -2f, 7f, 2.4f), floatArrayOf(-5f, 3.6f, 7f, 1.4f),
-            floatArrayOf(-5f, -2f, 1.4f, 7f), floatArrayOf(0.6f, -2f, 1.4f, 7f)
+internal fun DrawScope.titleGlow(active: Boolean) {
+    val glow = if (active) 0.82f else 0.55f
+    val c = Offset(size.width / 2f, size.height / 2f)
+    val ry = size.height / 2f + 6.dp.toPx()
+    val rx = size.width / 2f + 18.dp.toPx()
+    scale(rx / ry, 1f, c) {
+        drawCircle(
+            Brush.radialGradient(
+                0f to Color.White.copy(alpha = glow), 0.5f to Color.White.copy(alpha = glow * 0.75f), 1f to Color.White.copy(alpha = 0f),
+                center = c, radius = ry
+            ),
+            ry, c
         )
     }
-    for (b in bars) drawRect(dark, Offset(cx + (b[0] - 1f) * u, cy + (b[1] - 1f) * u), Size((b[2] + 2f) * u, (b[3] + 2f) * u))
-    for (b in bars) drawRect(white, Offset(cx + b[0] * u, cy + b[1] * u), Size(b[2] * u, b[3] * u))
 }
 
 @Composable
@@ -258,27 +330,27 @@ fun AeroFrame(active: Boolean, maximized: Boolean, caption: @Composable () -> Un
         Modifier.fillMaxSize().drawWithCache {
             val paths = AeroStyle.streakPaths(size.width, size.height)
             onDrawBehind {
-            val bar = AeroStyle.BAR.dp.toPx()
-            val f = frame.toPx()
-            val px = 1.dp.toPx()
-            with(AeroStyle) { glass(active, bar, paths) }
-            val l = f - px
-            val t = bar - px
-            val r = size.width - f + px
-            val b = size.height - f + px
-            drawRect(Color.White.copy(alpha = if (active) 0.7f else 0.55f), Offset(l - px / 2f, t - px / 2f), Size(r - l + px, b - t + px), style = Stroke(px))
-            drawRect(if (active) Color(0xFF4F6F98) else Color(0xFF8EA2BD), Offset(l + px / 2f, t + px / 2f), Size(r - l - px, b - t - px), style = Stroke(px))
-            if (!maximized) {
-                val radius = AeroStyle.RADIUS.dp.toPx()
-                drawRoundRect(
-                    Color.White.copy(alpha = 0.6f), Offset(px * 1.5f, px * 1.5f), Size(size.width - 3f * px, size.height - 3f * px),
-                    CornerRadius(radius - px), style = Stroke(px)
-                )
-                drawRoundRect(
-                    if (active) Color(0xFF2A4364) else Color(0xFF7A8DA8), Offset(px / 2f, px / 2f), Size(size.width - px, size.height - px),
-                    CornerRadius(radius), style = Stroke(px)
-                )
-            }
+                val bar = AeroStyle.BAR.dp.toPx()
+                val f = frame.toPx()
+                val px = 1.dp.toPx()
+                with(AeroStyle) { glass(active, bar, paths) }
+                val l = f - px
+                val t = bar - px
+                val r = size.width - f + px
+                val b = size.height - f + px
+                drawRect(Color.White.copy(alpha = if (active) 0.55f else 0.45f), Offset(l - px / 2f, t - px / 2f), Size(r - l + px, b - t + px), style = Stroke(px))
+                drawRect(if (active) Color(0xFF2B4A72) else Color(0xFF7F95B3), Offset(l + px / 2f, t + px / 2f), Size(r - l - px, b - t - px), style = Stroke(px))
+                if (!maximized) {
+                    val radius = AeroStyle.RADIUS.dp.toPx()
+                    drawRoundRect(
+                        Color.White.copy(alpha = 0.55f), Offset(px * 1.5f, px * 1.5f), Size(size.width - 3f * px, size.height - 3f * px),
+                        CornerRadius(radius - px), style = Stroke(px)
+                    )
+                    drawRoundRect(
+                        if (active) Color(0xFF1C3150) else Color(0xFF6E83A0), Offset(px / 2f, px / 2f), Size(size.width - px, size.height - px),
+                        CornerRadius(radius), style = Stroke(px)
+                    )
+                }
             }
         }
     ) {

@@ -31,6 +31,7 @@ import pl.sinusoide.sinuschat.desktop.i18n.LocalChatStrings
 import pl.sinusoide.sinuschat.desktop.i18n.SupportStrings
 import pl.sinusoide.sinuschat.desktop.ui.SinusColors
 import pl.sinusoide.sinuschat.desktop.ui.icons.SinusIcon
+import pl.sinusoide.sinuschat.desktop.ui.edge
 
 private const val PATREON_URL = "https://www.patreon.com/cw/sinusoidetechnology"
 private const val KOFI_URL = "https://ko-fi.com/sinusoide"
@@ -39,11 +40,11 @@ private const val RECIPIENT = "Błażej Stosio"
 private const val ACCOUNT = "57 1140 2004 0000 3702 8433 6549"
 private const val IBAN = "PL57 1140 2004 0000 3702 8433 6549"
 
-private val sRed = Color(0xFFE5484D)
-private val sOrange = Color(0xFFE67E22)
-private val sGreen = Color(0xFF3FB97A)
-private val sPurple = Color(0xFF9B6BE0)
-private val sTeal = Color(0xFF26A5B8)
+private val sRed: Color get() = SinusColors.ink(Color(0xFFE5484D))
+private val sOrange: Color get() = SinusColors.ink(Color(0xFFE67E22))
+private val sGreen: Color get() = SinusColors.ink(Color(0xFF3FB97A))
+private val sPurple: Color get() = SinusColors.ink(Color(0xFF9B6BE0))
+private val sTeal: Color get() = SinusColors.ink(Color(0xFF26A5B8))
 
 private fun copyText(text: String) {
     runCatching {
@@ -58,7 +59,7 @@ internal fun SupportPage(onToast: (String) -> Unit) {
     val uri = LocalUriHandler.current
     Spacer(Modifier.height(8.dp))
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(SinusColors.radius(20.dp))).background(SinusColors.card)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(SinusColors.radius(20.dp))).background(SinusColors.card).edge(RoundedCornerShape(SinusColors.radius(20.dp)))
             .padding(horizontal = 20.dp, vertical = 22.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -151,7 +152,7 @@ internal fun SupportPage(onToast: (String) -> Unit) {
 
 @Composable
 private fun SupportCard(content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(SinusColors.radius(18.dp))).background(SinusColors.card).padding(16.dp)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(SinusColors.radius(18.dp))).background(SinusColors.card).edge(RoundedCornerShape(SinusColors.radius(18.dp))).padding(16.dp)) {
         content()
     }
 }

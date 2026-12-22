@@ -25,7 +25,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.CircularProgressIndicator
+import pl.sinusoide.sinuschat.desktop.ui.anim.SineLoader
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,7 +38,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -72,6 +71,9 @@ import pl.sinusoide.sinuschat.desktop.ui.chat.MediaActions
 import pl.sinusoide.sinuschat.desktop.ui.chat.rememberAvatar
 import pl.sinusoide.sinuschat.desktop.ui.icons.SinusIcon
 import pl.sinusoide.sinuschat.link.LinkFrame
+import pl.sinusoide.sinuschat.desktop.ui.lift
+import pl.sinusoide.sinuschat.desktop.ui.edge
+import pl.sinusoide.sinuschat.desktop.ui.Paper
 
 @Composable
 internal fun ProfileSection(link: PhoneLink, store: ChatStore, ps: ProfileStrings, onRename: () -> Unit, onPhoto: () -> Unit, onToast: (String) -> Unit) {
@@ -92,7 +94,8 @@ internal fun ProfileSection(link: PhoneLink, store: ChatStore, ps: ProfileString
     Spacer(Modifier.height(8.dp))
     Column(
         Modifier.fillMaxWidth().clip(shape)
-            .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(accent.copy(alpha = 0x2E / 255f), SinusColors.card)))
+            .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(if (Paper.on) SinusColors.card else accent.copy(alpha = 0x2E / 255f), SinusColors.card)))
+            .edge(shape)
             .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -107,11 +110,11 @@ internal fun ProfileSection(link: PhoneLink, store: ChatStore, ps: ProfileString
             Avatar(name.ifBlank { "?" }, profile?.color?.ifBlank { null }, 96.dp, image)
             if (photoBusy) {
                 Box(Modifier.size(96.dp).clip(CircleShape).background(Color(0x66000000)), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp, modifier = Modifier.size(30.dp))
+                    SineLoader(Color.White, Modifier.size(30.dp))
                 }
             }
             Box(
-                Modifier.align(Alignment.BottomEnd).size(32.dp).clip(CircleShape).background(SinusColors.card).padding(3.dp)
+                Modifier.align(Alignment.BottomEnd).size(32.dp).clip(CircleShape).background(SinusColors.card).edge(CircleShape).padding(3.dp)
                     .clip(CircleShape).background(accent),
                 contentAlignment = Alignment.Center
             ) {
@@ -147,7 +150,7 @@ private fun ProfilePill(icon: String, label: String, enabled: Boolean, working: 
             .padding(start = 14.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (working) CircularProgressIndicator(color = accent, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+        if (working) SineLoader(accent, Modifier.size(16.dp))
         else SinusIcon(icon, accent, Modifier.size(16.dp))
         Spacer(Modifier.width(6.dp))
         Text(label, color = accent, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
@@ -188,7 +191,7 @@ internal fun PhotoDialog(link: PhoneLink, store: ChatStore, ps: ProfileStrings, 
     ) {
         Column(
             Modifier.padding(24.dp).widthIn(max = 460.dp).fillMaxWidth().dialogIn()
-                .shadow(16.dp, shape).clip(shape).background(SinusColors.card).border(1.dp, SinusColors.border, shape)
+                .lift(16.dp, shape).clip(shape).background(SinusColors.card).border(1.dp, SinusColors.border, shape)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                 .padding(start = 24.dp, end = 24.dp, top = 22.dp, bottom = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -217,6 +220,7 @@ internal fun PhotoDialog(link: PhoneLink, store: ChatStore, ps: ProfileStrings, 
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 8.dp, horizontal = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                Paper.KeepColour()
                 for (hex in pl.sinusoide.sinuschat.desktop.ui.chat.AvatarColors.PALETTE) {
                     val selected = hex.equals(picked, ignoreCase = true)
                     Box(
@@ -259,7 +263,7 @@ internal fun PhotoDialog(link: PhoneLink, store: ChatStore, ps: ProfileStrings, 
 @Composable
 private fun PhotoChip(icon: String, label: String, tint: Color, onClick: () -> Unit) {
     Row(
-        Modifier.clip(RoundedCornerShape(20.dp)).background(SinusColors.surfaceVariant).clickable(onClick = onClick)
+        Modifier.clip(RoundedCornerShape(20.dp)).background(SinusColors.surfaceVariant).edge(RoundedCornerShape(20.dp)).clickable(onClick = onClick)
             .pointerHoverIcon(PointerIcon.Hand).padding(start = 14.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -298,7 +302,7 @@ internal fun RenameDialog(link: PhoneLink, store: ChatStore, ps: ProfileStrings,
     ) {
         Column(
             Modifier.padding(24.dp).widthIn(max = 440.dp).fillMaxWidth().dialogIn()
-                .shadow(16.dp, shape).clip(shape).background(SinusColors.card).border(1.dp, SinusColors.border, shape)
+                .lift(16.dp, shape).clip(shape).background(SinusColors.card).border(1.dp, SinusColors.border, shape)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                 .padding(start = 24.dp, end = 24.dp, top = 22.dp, bottom = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally

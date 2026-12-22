@@ -22,6 +22,11 @@ object FileSafety {
 
     fun isRisky(name: String): Boolean = extension(name) in risky
 
+    fun ownerOnly(file: File) {
+        if (windows || !file.isFile) return
+        runCatching { java.nio.file.Files.setPosixFilePermissions(file.toPath(), java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")) }
+    }
+
     fun markFromInternet(file: File) {
         if (!windows || !file.isFile) return
         runCatching {
