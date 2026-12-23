@@ -22,10 +22,29 @@ class AccountStrings(
     val show: String,
     val hide: String,
     val hidden: String,
-    val copy: String
+    val copy: String,
+    val label: String,
+    val optional: String,
+    val site: String,
+    val siteBad: String,
+    val open: String,
+    val iconGet: String,
+    val iconNote: String,
+    val iconLoading: String,
+    val iconDone: String,
+    val iconFailed: String,
+    val iconRetry: String,
+    val iconRemove: String,
+    val imagePick: String,
+    val imageNote: String,
+    val imageDone: String,
+    val imageBad: String,
+    val imageRemove: String
 ) {
 
     fun copyOf(what: String) = copy.format(what)
+
+    fun optionalOf(what: String) = optional.format(what)
 
     companion object {
         val PL = AccountStrings(
@@ -50,7 +69,24 @@ class AccountStrings(
             show = "Pokaż hasło",
             hide = "Ukryj hasło",
             hidden = "Hasło ukryte",
-            copy = "Kopiuj: %s"
+            copy = "Kopiuj: %s",
+            label = "Tytuł",
+            optional = "%s (opcjonalnie)",
+            site = "Link do strony",
+            siteBad = "To nie wygląda na link do strony",
+            open = "Otwórz stronę",
+            iconGet = "Pobierz ikonę strony",
+            iconNote = "Ze stroną połączy się tylko Twój telefon. Druga osoba dostanie gotową ikonę.",
+            iconLoading = "Pobieranie ikony…",
+            iconDone = "Ikona strony dodana",
+            iconFailed = "Nie udało się pobrać ikony",
+            iconRetry = "Kliknij, aby spróbować ponownie",
+            iconRemove = "Usuń ikonę",
+            imagePick = "Wybierz własny obrazek",
+            imageNote = "Na przykład logo albo zdjęcie",
+            imageDone = "Twój obrazek dodany",
+            imageBad = "Nie udało się odczytać obrazka",
+            imageRemove = "Usuń obrazek"
         )
 
         val EN = AccountStrings(
@@ -75,7 +111,24 @@ class AccountStrings(
             show = "Show password",
             hide = "Hide password",
             hidden = "Password hidden",
-            copy = "Copy: %s"
+            copy = "Copy: %s",
+            label = "Title",
+            optional = "%s (optional)",
+            site = "Website link",
+            siteBad = "This doesn’t look like a website link",
+            open = "Open website",
+            iconGet = "Get the website icon",
+            iconNote = "Only your phone will connect to the website. The other person gets a ready icon.",
+            iconLoading = "Getting the icon…",
+            iconDone = "Website icon added",
+            iconFailed = "Couldn’t get the icon",
+            iconRetry = "Click to try again",
+            iconRemove = "Remove icon",
+            imagePick = "Choose your own image",
+            imageNote = "For example a logo or a photo",
+            imageDone = "Your image added",
+            imageBad = "Couldn’t read the image",
+            imageRemove = "Remove image"
         )
 
         val CS = AccountStrings(
@@ -100,7 +153,24 @@ class AccountStrings(
             show = "Zobrazit heslo",
             hide = "Skrýt heslo",
             hidden = "Heslo je skryté",
-            copy = "Kopírovat: %s"
+            copy = "Kopírovat: %s",
+            label = "Název",
+            optional = "%s (volitelné)",
+            site = "Odkaz na web",
+            siteBad = "Tohle nevypadá jako odkaz na web",
+            open = "Otevřít web",
+            iconGet = "Stáhnout ikonu webu",
+            iconNote = "K webu se připojí jen váš telefon. Druhá osoba dostane hotovou ikonu.",
+            iconLoading = "Stahování ikony…",
+            iconDone = "Ikona webu přidána",
+            iconFailed = "Ikonu se nepodařilo stáhnout",
+            iconRetry = "Kliknutím to zkusíte znovu",
+            iconRemove = "Odebrat ikonu",
+            imagePick = "Vybrat vlastní obrázek",
+            imageNote = "Například logo nebo fotku",
+            imageDone = "Váš obrázek přidán",
+            imageBad = "Obrázek se nepodařilo přečíst",
+            imageRemove = "Odebrat obrázek"
         )
 
         val UK = AccountStrings(
@@ -125,7 +195,24 @@ class AccountStrings(
             show = "Показати пароль",
             hide = "Приховати пароль",
             hidden = "Пароль приховано",
-            copy = "Копіювати: %s"
+            copy = "Копіювати: %s",
+            label = "Заголовок",
+            optional = "%s (необов’язково)",
+            site = "Посилання на сайт",
+            siteBad = "Це не схоже на посилання на сайт",
+            open = "Відкрити сайт",
+            iconGet = "Завантажити значок сайту",
+            iconNote = "Із сайтом з’єднається лише ваш телефон. Інша особа отримає готовий значок.",
+            iconLoading = "Завантаження значка…",
+            iconDone = "Значок сайту додано",
+            iconFailed = "Не вдалося завантажити значок",
+            iconRetry = "Клацніть, щоб спробувати знову",
+            iconRemove = "Прибрати значок",
+            imagePick = "Вибрати власне зображення",
+            imageNote = "Наприклад, логотип або фото",
+            imageDone = "Ваше зображення додано",
+            imageBad = "Не вдалося прочитати зображення",
+            imageRemove = "Прибрати зображення"
         )
 
         val DE = AccountStrings(
@@ -150,7 +237,24 @@ class AccountStrings(
             show = "Passwort anzeigen",
             hide = "Passwort verbergen",
             hidden = "Passwort verborgen",
-            copy = "Kopieren: %s"
+            copy = "Kopieren: %s",
+            label = "Titel",
+            optional = "%s (optional)",
+            site = "Link zur Website",
+            siteBad = "Das sieht nicht wie ein Link zu einer Website aus",
+            open = "Website öffnen",
+            iconGet = "Symbol der Website laden",
+            iconNote = "Nur dein Handy verbindet sich mit der Website. Die andere Person bekommt das fertige Symbol.",
+            iconLoading = "Symbol wird geladen…",
+            iconDone = "Symbol der Website hinzugefügt",
+            iconFailed = "Das Symbol konnte nicht geladen werden",
+            iconRetry = "Klicken, um es erneut zu versuchen",
+            iconRemove = "Symbol entfernen",
+            imagePick = "Eigenes Bild wählen",
+            imageNote = "Zum Beispiel ein Logo oder ein Foto",
+            imageDone = "Dein Bild hinzugefügt",
+            imageBad = "Das Bild konnte nicht gelesen werden",
+            imageRemove = "Bild entfernen"
         )
 
         val ZH = AccountStrings(
@@ -175,7 +279,24 @@ class AccountStrings(
             show = "顯示密碼",
             hide = "隱藏密碼",
             hidden = "密碼已隱藏",
-            copy = "複製：%s"
+            copy = "複製：%s",
+            label = "標題",
+            optional = "%s（選填）",
+            site = "網站連結",
+            siteBad = "這看起來不像網站連結",
+            open = "開啟網站",
+            iconGet = "取得網站圖示",
+            iconNote = "只有你的手機會連線到網站，對方會直接收到圖示。",
+            iconLoading = "正在取得圖示…",
+            iconDone = "已加入網站圖示",
+            iconFailed = "無法取得圖示",
+            iconRetry = "按一下以重試",
+            iconRemove = "移除圖示",
+            imagePick = "選擇自己的圖片",
+            imageNote = "例如標誌或照片",
+            imageDone = "已加入你的圖片",
+            imageBad = "無法讀取圖片",
+            imageRemove = "移除圖片"
         )
 
         fun of(chat: ChatStrings): AccountStrings = when (chat) {

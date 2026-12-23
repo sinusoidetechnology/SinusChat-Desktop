@@ -276,6 +276,225 @@ class AccountViewsTest {
     }
 
     @Test
+    fun titleAndSiteAreShownInTheBox() {
+        val store = store()
+        val icon = java.io.ByteArrayOutputStream().also {
+            val img = java.awt.image.BufferedImage(64, 64, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+            img.createGraphics().apply { color = java.awt.Color(0xFF5A00); fillOval(4, 4, 56, 56); dispose() }
+            javax.imageio.ImageIO.write(img, "png", it)
+        }.toByteArray()
+        val s = Screen(store, height = 1000)
+        try {
+            s.run(600)
+            s.click(clip)
+            s.click("Konto", -1)
+            s.put("Tytuł (opcjonalnie)", "Sklep")
+            s.put("Link do strony (opcjonalnie)", "allegro")
+            assertTrue(s.has("To nie wygląda na link do strony"))
+            assertTrue(!s.has("Pobierz ikonę strony"))
+            s.put("Link do strony (opcjonalnie)", "allegro.pl")
+            s.run(400)
+            assertTrue(s.has("Pobierz ikonę strony"))
+            s.shot("account-site-form")
+            s.click("Pobierz ikonę strony")
+            assertTrue(s.has("Nie udało się pobrać ikony"))
+            s.put("Nazwa", "jan")
+            s.put("Hasło", "Sekret 7")
+            s.click("Wyślij", -1)
+            val sent = store.messages.value.last().account!!
+            assertEquals("Sklep", sent.title)
+            assertEquals("https://allegro.pl", sent.site)
+
+            store.sendAccount(conv, sent.withSite("Sklep z ikoną", sent.site, icon)!!, null)
+            s.run(600)
+            assertTrue(s.has("Sklep") && s.has("Sklep z ikoną"))
+            assertTrue(!s.shows("allegro.pl"))
+            s.shot("account-site-closed")
+            s.click("Kliknij, aby zobaczyć", -1)
+            assertTrue(s.has("https://allegro.pl") && s.has("Otwórz stronę") && s.has("Kopiuj: Link do strony"))
+            assertTrue(!s.shows("Sekret 7"))
+            s.shot("account-site-open")
+        } finally {
+            s.close()
+        }
+    }
+
+    private fun picture(w: Int, h: Int, format: String): ByteArray = java.io.ByteArrayOutputStream().also {
+        val img = java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_RGB)
+        img.createGraphics().apply {
+            color = java.awt.Color(0x1E88E5); fillRect(0, 0, w, h)
+            color = java.awt.Color(0xE53935); fillRect(0, 0, w, h / 2); dispose()
+        }
+        javax.imageio.ImageIO.write(img, format, it)
+    }.toByteArray()
+
+    private fun rotated(jpeg: ByteArray): ByteArray {
+        val tiff = byteArrayOf(0x4D, 0x4D, 0, 42, 0, 0, 0, 8, 0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, 3, 0, 0, 0, 0, 0, 0)
+        val body = "Exif".toByteArray() + byteArrayOf(0, 0) + tiff
+        return jpeg.copyOfRange(0, 2) + byteArrayOf(-1, 0xE1.toByte(), 0, (body.size + 2).toByte()) + body + jpeg.copyOfRange(2, jpeg.size)
+    }
+
+    @Test
+    fun ownImageIsCutTurnedAndSmall() {
+        for (source in listOf(picture(4000, 3000, "png"), picture(300, 900, "jpg"), picture(20, 20, "png"))) {
+            val made = pl.sinusoide.sinuschat.desktop.ui.chat.AccountDraft.ownImage(source)!!
+            assertTrue(made.size <= AccountCard.MAX_ICON && pl.sinusoide.sinuschat.link.PictureCheck.isPhoto(made))
+            val back = javax.imageio.ImageIO.read(made.inputStream())
+            assertEquals(128 to 128, back.width to back.height)
+            assertNotNull(AccountCard(login = "jan", password = "x").withSite("", "", made)!!.iconBytes())
+        }
+        val turned = javax.imageio.ImageIO.read(pl.sinusoide.sinuschat.desktop.ui.chat.AccountDraft.ownImage(rotated(picture(400, 400, "jpg")))!!.inputStream())
+        val top = java.awt.Color(turned.getRGB(64, 10))
+        assertTrue(top.blue > top.red)
+        assertNull(pl.sinusoide.sinuschat.desktop.ui.chat.AccountDraft.ownImage("to nie obraz".toByteArray()))
+        assertNull(pl.sinusoide.sinuschat.desktop.ui.chat.AccountDraft.ownImage(ByteArray(0)))
+    }
+
+    @Test
+    fun ownImageStaysWhenTheLinkChanges() {
+        val draft = pl.sinusoide.sinuschat.desktop.ui.chat.AccountDraft()
+        val made = pl.sinusoide.sinuschat.desktop.ui.chat.AccountDraft.ownImage(picture(200, 200, "png"))!!
+        draft.takeImage(null)
+        assertTrue(draft.imageBad)
+        draft.takeImage(made)
+        assertTrue(!draft.imageBad && !draft.empty)
+        draft.changeSite("allegro.pl")
+        draft.changeSite("")
+        draft.login = "jan"
+        draft.password = "Sekret 7"
+        assertTrue(made.contentEquals(draft.card()!!.iconBytes()))
+        draft.dropIcon()
+        assertNull(draft.card()!!.iconBytes())
+    }
+
+    @Test
+    fun ownImageLooks() {
+        val store = store()
+        val made = pl.sinusoide.sinuschat.desktop.ui.chat.AccountDraft.ownImage(picture(600, 400, "png"))!!
+        val s = Screen(store, height = 1000)
+        try {
+            s.run(600)
+            store.sendAccount(conv, AccountCard(login = "jan", password = "Sekret 7").withSite("Z obrazkiem", "", made)!!, null)
+            s.run(600)
+            s.click(clip)
+            s.click("Konto", -1)
+            assertTrue(s.has("Wybierz własny obrazek"))
+            s.put("Link do strony (opcjonalnie)", "allegro.pl")
+            s.run(400)
+            assertTrue(s.has("Wybierz własny obrazek") && s.has("Pobierz ikonę strony"))
+            s.shot("account-own-image")
+        } finally {
+            s.close()
+        }
+    }
+
+    private class FakeCamera(val works: Boolean) : pl.sinusoide.sinuschat.desktop.call.CameraFeed {
+        @Volatile var closed = false
+        override fun start(onFrame: (androidx.compose.ui.graphics.ImageBitmap, Int) -> Unit): Boolean {
+            if (!works) return false
+            val image = androidx.compose.ui.graphics.ImageBitmap(1280, 720)
+            val canvas = androidx.compose.ui.graphics.Canvas(image)
+            canvas.drawRect(0f, 0f, 1280f, 720f, androidx.compose.ui.graphics.Paint().apply { color = androidx.compose.ui.graphics.Color(0xFF37474F) })
+            canvas.drawCircle(Offset(300f, 360f), 200f, androidx.compose.ui.graphics.Paint().apply { color = androidx.compose.ui.graphics.Color(0xFFFFB300) })
+            onFrame(image, 0)
+            return true
+        }
+        override fun close() { closed = true }
+    }
+
+    @Test
+    fun cameraTakesOnePhotoAndTurnsOff() {
+        val store = store()
+        val cam = FakeCamera(true)
+        pl.sinusoide.sinuschat.desktop.call.Cameras.override = { cam }
+        val s = Screen(store)
+        try {
+            s.run(600)
+            s.click(clip)
+            assertTrue(s.has("Aparat") && s.has("Plik") && s.has("Lokalizacja") && s.has("Konto"))
+            s.shot("share-menu")
+            s.click("Aparat")
+            s.run(500)
+            s.shot("share-camera")
+            assertTrue(!cam.closed)
+            s.click("Zrób zdjęcie")
+            s.run(1200)
+            assertTrue(cam.closed)
+            val staged = store.uploads.staged.value[conv].orEmpty().single()
+            assertEquals("image/png", staged.mime)
+            assertEquals(1280, javax.imageio.ImageIO.read(staged.file).width)
+            store.uploads.unstage(conv, staged.id)
+        } finally {
+            pl.sinusoide.sinuschat.desktop.call.Cameras.override = null
+            s.close()
+        }
+    }
+
+    @Test
+    fun brokenCameraSaysSoAndCloses() {
+        val cam = FakeCamera(false)
+        pl.sinusoide.sinuschat.desktop.call.Cameras.override = { cam }
+        val s = Screen(store())
+        try {
+            s.run(600)
+            s.click(clip)
+            s.click("Aparat")
+            s.run(500)
+            assertTrue(s.shows("Nie można włączyć kamery") && !s.has("Zrób zdjęcie"))
+            s.shot("share-camera-broken")
+            s.key(Key.Escape)
+            s.run(300)
+            assertTrue(cam.closed)
+        } finally {
+            pl.sinusoide.sinuschat.desktop.call.Cameras.override = null
+            s.close()
+        }
+    }
+
+    @Test
+    fun placeIsTypedOrFound() {
+        val store = store()
+        var answer: pl.sinusoide.sinuschat.desktop.system.PcLocation.Result = pl.sinusoide.sinuschat.desktop.system.PcLocation.Result.Denied
+        pl.sinusoide.sinuschat.desktop.system.PcLocation.override = { answer }
+        val s = Screen(store)
+        try {
+            s.run(600)
+            s.click(clip)
+            s.click("Lokalizacja")
+            assertTrue(s.has("Pobierz z urządzenia"))
+            s.shot("share-place")
+            s.put("Współrzędne", "Warszawa")
+            assertTrue(s.has("To nie wygląda na współrzędne"))
+            s.click("Pobierz z urządzenia")
+            s.run(300)
+            assertTrue(s.has("Windows nie pozwala aplikacjom na dostęp do lokalizacji") && s.has("Otwórz ustawienia Windows"))
+            answer = pl.sinusoide.sinuschat.desktop.system.PcLocation.read("FOUND 52.2297000 21.0122000 35")
+            s.click("Pobierz z urządzenia")
+            s.run(300)
+            assertTrue(s.shows("52.229700, 21.012200") && s.shows("35 m"))
+            s.shot("share-place-found")
+            s.click("Wyślij", -1)
+            s.run(400)
+            val sent = store.messages.value.last()
+            assertEquals(ChatMessage.KIND_LOCATION, sent.kind)
+            assertEquals("52.229700, 21.012200", sent.text)
+            assertTrue(!s.has("Pobierz z urządzenia") && s.has("Kliknij, aby otworzyć mapę"))
+            s.shot("share-place-sent")
+        } finally {
+            pl.sinusoide.sinuschat.desktop.system.PcLocation.override = null
+            s.close()
+        }
+    }
+
+    @Test
+    fun windowsAnswerIsReadStrictly() {
+        val location = pl.sinusoide.sinuschat.desktop.system.PcLocation
+        assertTrue(location.read("DENIED\r\n") is pl.sinusoide.sinuschat.desktop.system.PcLocation.Result.Denied)
+        for (bad in listOf("", "FAILED", "FOUND", "FOUND a b c", "FOUND 95.0 21.0 5", "FOUND 52.0 21.0", "FOUND 52,0 21,0 5"))
+            assertTrue(location.read(bad) is pl.sinusoide.sinuschat.desktop.system.PcLocation.Result.Failed, bad)
+    }
+
+    @Test
     fun looksInEveryTheme() {
         if (System.getenv("SINUSCHAT_INSTALLER_ART") == null) return
         for (key in listOf("flow", "light", "retro", "paper")) {

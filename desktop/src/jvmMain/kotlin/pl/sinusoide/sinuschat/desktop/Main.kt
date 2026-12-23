@@ -458,6 +458,7 @@ fun sendErrorText(error: String, s: ChatStrings): String = when (error) {
     LinkFrame.ERROR_NO_KEY -> s.errNoKey
     LinkFrame.ERROR_LOCKED -> s.phoneLockedTitle
     ChatStore.ERROR_OFFLINE -> s.errOffline
+    ChatStore.ERROR_OLD_PHONE_PLACE -> pl.sinusoide.sinuschat.desktop.i18n.ShareStrings.of(s).updatePhone
     ChatStore.ERROR_OLD_PHONE -> pl.sinusoide.sinuschat.desktop.i18n.AccountStrings.of(s).updatePhone
     else -> s.errFailed
 }

@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.update
 import pl.sinusoide.sinuschat.desktop.PhoneLink
 import pl.sinusoide.sinuschat.link.AccountCard
 import pl.sinusoide.sinuschat.link.ChatMessage
+import pl.sinusoide.sinuschat.link.GeoPoint
 import pl.sinusoide.sinuschat.link.ChatSummary
 import pl.sinusoide.sinuschat.link.LinkFrame
 import java.util.UUID
@@ -45,6 +46,8 @@ class ChatStore(
         const val PAGE = 80
         const val ERROR_OFFLINE = "offline"
         const val ERROR_OLD_PHONE = "old_phone"
+        const val ERROR_OLD_PHONE_PLACE = "old_phone_place"
+        private const val SITE_ICON_MS = 60_000L
         private const val TYPING_MS = 6_000L
         private const val TYPING_REPEAT_MS = 2_500L
         private const val GHOST_PREFIX = "pcup:"
@@ -383,6 +386,7 @@ class ChatStore(
             media.onLinkDown()
             uploads.onLinkDown()
             phoneProgress.clear()
+            iconAsks.values.forEach { it.complete(null) }
             refreshSending()
         }
         uploads.onOutcome = { o ->
@@ -416,10 +420,11 @@ class ChatStore(
         groupCalls.onLinkUp()
         link.send(LinkFrame.ChatsRequest(refresh = true))
         _openConv.value?.let { link.send(LinkFrame.OpenChat(it, PAGE)) }
-        outbox.values.filter { it.account == null }.sortedBy { it.at }.forEach { link.send(LinkFrame.SendText(it.id, it.conv, it.text, it.replyTo)) }
+        outbox.values.filter { it.kind == ChatMessage.KIND_TEXT }.sortedBy { it.at }.forEach { link.send(LinkFrame.SendText(it.id, it.conv, it.text, it.replyTo)) }
     }
 
     private fun onHello() {
+        resendPlaces()
         val waiting = outbox.values.filter { it.account != null }.sortedBy { it.at }
         if (waiting.isEmpty()) return
         if (accountsReady() == true) {
@@ -431,12 +436,55 @@ class ChatStore(
         _events.tryEmit(ChatEvent.SendFailed(ERROR_OLD_PHONE))
     }
 
+    private fun resendPlaces() {
+        val waiting = outbox.values.filter { it.kind == ChatMessage.KIND_LOCATION }.sortedBy { it.at }
+        if (waiting.isEmpty()) return
+        if (placesReady() == true) {
+            for (m in waiting) GeoPoint.parse(m.text)?.let { link.send(LinkFrame.SendLocation(m.id, m.conv, it.lat, it.lon)) }
+            return
+        }
+        waiting.forEach { outbox.remove(it.id) }
+        waiting.map { it.conv }.distinct().forEach(::showOpen)
+        _events.tryEmit(ChatEvent.SendFailed(ERROR_OLD_PHONE_PLACE))
+    }
+
+    private fun placesReady(): Boolean? = link.features.value?.contains(LinkFrame.FEATURE_LOCATION)
+
+    fun canSendPlaces(): Boolean {
+        if (placesReady() != false) return true
+        _events.tryEmit(ChatEvent.SendFailed(ERROR_OLD_PHONE_PLACE))
+        return false
+    }
+
+    fun sendPlace(conv: String, point: GeoPoint): Boolean {
+        if (!canSendPlaces()) return false
+        val id = queue(conv, point.toString(), null, null, ChatMessage.KIND_LOCATION)
+        if (placesReady() == true) link.send(LinkFrame.SendLocation(id, conv, point.lat, point.lon))
+        return true
+    }
+
     private fun accountsReady(): Boolean? = link.features.value?.contains(LinkFrame.FEATURE_ACCOUNT)
 
     fun canSendAccounts(): Boolean {
         if (accountsReady() != false) return true
         _events.tryEmit(ChatEvent.SendFailed(ERROR_OLD_PHONE))
         return false
+    }
+
+    fun canAddSite(): Boolean = link.features.value?.contains(LinkFrame.FEATURE_SITE) != false
+
+    private val iconAsks = ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<ByteArray?>>()
+
+    suspend fun siteIcon(url: String): ByteArray? {
+        val req = UUID.randomUUID().toString()
+        val answer = kotlinx.coroutines.CompletableDeferred<ByteArray?>()
+        iconAsks[req] = answer
+        return try {
+            if (!link.send(LinkFrame.SiteIconGet(req, url))) null
+            else kotlinx.coroutines.withTimeoutOrNull(SITE_ICON_MS) { answer.await() }
+        } finally {
+            iconAsks.remove(req)
+        }
     }
 
     private fun withOutbox(conv: String, list: List<ChatMessage>): List<ChatMessage> {
@@ -711,7 +759,7 @@ class ChatStore(
         return true
     }
 
-    private fun queue(conv: String, text: String, replyTo: String?, card: AccountCard?): String {
+    private fun queue(conv: String, text: String, replyTo: String?, card: AccountCard?, plain: String = ChatMessage.KIND_TEXT): String {
         val id = UUID.randomUUID().toString()
         val known = cached(conv)
         val reply = replyTo?.let { r -> known.firstOrNull { it.id == r } }
@@ -721,7 +769,7 @@ class ChatStore(
             sender = known.lastOrNull { it.mine }?.sender.orEmpty(),
             mine = true,
             text = text,
-            kind = if (card == null) ChatMessage.KIND_TEXT else ChatMessage.KIND_ACCOUNT,
+            kind = if (card == null) plain else ChatMessage.KIND_ACCOUNT,
             at = maxOf(System.currentTimeMillis(), (known.lastOrNull()?.at ?: 0L) + 1),
             status = ChatMessage.STATUS_PENDING,
             replyTo = replyTo,
@@ -991,6 +1039,7 @@ class ChatStore(
                 if (_trSend.value?.id == frame.id) _trSend.value = null
                 if (frame.error != LinkFrame.ERROR_CANCELLED) _events.tryEmit(ChatEvent.SendFailed(frame.error ?: LinkFrame.ERROR_FAILED))
             }
+            is LinkFrame.SiteIcon -> iconAsks[frame.req]?.complete(AccountCard(icon = frame.icon).iconBytes())
             is LinkFrame.PhoneState -> _phoneLocked.value = frame.locked
             is LinkFrame.Incoming -> {
                 clearTyping(frame.conv)

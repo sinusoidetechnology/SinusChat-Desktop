@@ -287,6 +287,8 @@ fun ChatView(store: ChatStore, chat: ChatSummary?, convId: String, focused: Bool
     var editing by remember(convId) { mutableStateOf<ChatMessage?>(null) }
     var emojiFor by remember(convId) { mutableStateOf<ChatMessage?>(null) }
     val accountTexts = remember(s) { pl.sinusoide.sinuschat.desktop.i18n.AccountStrings.of(s) }
+    val shareTexts = remember(s) { pl.sinusoide.sinuschat.desktop.i18n.ShareStrings.of(s) }
+    var sharing by remember(convId) { mutableStateOf<Sharing?>(null) }
     val accountViews = remember(convId) { AccountViews() }
     val attach = remember(convId) { AttachState() }
     var account by remember(convId) { mutableStateOf<AccountDraft?>(null) }
@@ -430,6 +432,10 @@ fun ChatView(store: ChatStore, chat: ChatSummary?, convId: String, focused: Bool
                 store.recorder.recording.value -> store.recorder.cancel()
                 editing != null -> editing = null
                 account != null -> closeAccount()
+                sharing != null -> {
+                    sharing = null
+                    attach.refocus++
+                }
                 attach.open -> attach.open = false
                 emojiFor != null -> emojiFor = null
                 pinsOpen -> pinsOpen = false
@@ -612,7 +618,9 @@ fun ChatView(store: ChatStore, chat: ChatSummary?, convId: String, focused: Bool
                 ) {
                     MoreMenu(
                         listOf(
+                            MenuItem("ic_camera", shareTexts.camera) { sharing = Sharing.CAMERA },
                             MenuItem("ic_document", accountTexts.file) { attach.pickFiles() },
+                            MenuItem("ic_location", s.location) { if (store.canSendPlaces()) sharing = Sharing.PLACE },
                             MenuItem("ic_key", accountTexts.title) { if (store.canSendAccounts()) account = AccountDraft() }
                         ),
                         fromBottom = true
@@ -623,7 +631,7 @@ fun ChatView(store: ChatStore, chat: ChatSummary?, convId: String, focused: Bool
                 Composer(store, convId, isGroup, replyTo, attach) { replyTo = null }
             }
         }
-        AnimatedVisibility(visible = dragging && account == null, enter = fadeIn(tween(150)), exit = fadeOut(tween(150))) { DropHint() }
+        AnimatedVisibility(visible = dragging && account == null && sharing == null, enter = fadeIn(tween(150)), exit = fadeOut(tween(150))) { DropHint() }
 
         val trSend by store.trSend.collectAsState()
         val sendOffer = trSend?.takeIf { it.conv == convId }
@@ -718,12 +726,31 @@ fun ChatView(store: ChatStore, chat: ChatSummary?, convId: String, focused: Bool
             Box(Modifier.fillMaxSize()) {
                 Scrim { if (account?.empty == true) closeAccount() }
                 lastAccount?.let { draft ->
-                    AccountDialog(draft, ::closeAccount) { card ->
+                    AccountDialog(draft, store, ::closeAccount) { card ->
                         if (store.sendAccount(convId, card, replyTo?.id)) {
                             replyTo = null
                             closeAccount()
                         }
                     }
+                }
+            }
+        }
+
+        val lastSharing = rememberLast(sharing)
+        fun closeSharing() {
+            sharing = null
+            attach.refocus++
+        }
+        Reveal(visible = sharing != null, modifier = Modifier.matchParentSize(), enter = fadeIn(tween(200)), exit = fadeOut(tween(160))) {
+            Box(Modifier.fillMaxSize()) {
+                Scrim(::closeSharing)
+                when (lastSharing) {
+                    Sharing.CAMERA -> CameraDialog(sharing != null, ::closeSharing) { image ->
+                        closeSharing()
+                        scope.launch(Dispatchers.IO) { store.uploads.stageImage(convId, image) }
+                    }
+                    Sharing.PLACE -> LocationDialog(::closeSharing) { point -> if (store.sendPlace(convId, point)) closeSharing() }
+                    null -> Unit
                 }
             }
         }
@@ -1391,7 +1418,7 @@ private fun TimeRow(m: ChatMessage, modifier: Modifier) {
         Text(ChatFormat.time(m.at), color = color, fontSize = 11.sp)
         if (m.mine) {
             Spacer(Modifier.width(4.dp))
-            StatusIcon(m.status, 16.dp, notDelivered(m))
+            StatusIcon(m.status, 16.dp, notDelivered(m), m.at)
         }
     }
 }
@@ -1400,8 +1427,10 @@ private fun TimeRow(m: ChatMessage, modifier: Modifier) {
 private fun notDelivered(m: ChatMessage): Boolean =
     m.mine && m.status == ChatMessage.STATUS_PENDING && LocalChatExtras.current.refused
 
+private const val SENDING_ANIMATION_MS = 30_000L
+
 @Composable
-fun StatusIcon(status: String, size: Dp, refused: Boolean = false) {
+fun StatusIcon(status: String, size: Dp, refused: Boolean = false, since: Long = 0L) {
     val chat = LocalChatStrings.current
     val ds = remember(chat) { pl.sinusoide.sinuschat.desktop.i18n.DetailStrings.of(chat) }
     val label = when {
@@ -1420,7 +1449,18 @@ fun StatusIcon(status: String, size: Dp, refused: Boolean = false) {
         ChatMessage.STATUS_READ -> "ic_check_double" to (LocalChatPalette.current?.read ?: SinusColors.primary)
         else -> "ic_check" to Color(0xFFAAAAAA)
     }
-    HoverTip(tip = { TipText(label) }) { SinusIcon(icon, tint, Modifier.size(size), label) }
+    val sending = !refused && (status == ChatMessage.STATUS_PENDING || status == ChatMessage.STATUS_UPLOADING)
+    var moving by remember(status, since) {
+        mutableStateOf(sending && (status == ChatMessage.STATUS_UPLOADING || System.currentTimeMillis() - since in -5_000L..SENDING_ANIMATION_MS))
+    }
+    if (moving && status == ChatMessage.STATUS_PENDING) LaunchedEffect(status, since) {
+        kotlinx.coroutines.delay((SENDING_ANIMATION_MS - (System.currentTimeMillis() - since)).coerceAtLeast(0L))
+        moving = false
+    }
+    HoverTip(tip = { TipText(label) }) {
+        if (sending && moving) SineLoader(tint, Modifier.size(size).padding(1.dp))
+        else SinusIcon(icon, tint, Modifier.size(size), label)
+    }
 }
 
 @Composable

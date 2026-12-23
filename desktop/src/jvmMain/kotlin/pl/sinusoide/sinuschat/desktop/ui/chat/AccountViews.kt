@@ -8,6 +8,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -57,6 +58,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.password
@@ -72,6 +74,14 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.jetbrains.skia.Codec
+import org.jetbrains.skia.Data
+import org.jetbrains.skia.EncodedImageFormat
+import org.jetbrains.skia.FilterMipmap
+import org.jetbrains.skia.FilterMode
+import org.jetbrains.skia.MipmapMode
+import org.jetbrains.skia.Rect
+import org.jetbrains.skia.Surface
 import pl.sinusoide.sinuschat.desktop.chat.ChatEvent
 import pl.sinusoide.sinuschat.desktop.chat.ChatStore
 import pl.sinusoide.sinuschat.desktop.i18n.AccountStrings
@@ -83,9 +93,12 @@ import pl.sinusoide.sinuschat.desktop.ui.IconAction
 import pl.sinusoide.sinuschat.desktop.ui.Paper
 import pl.sinusoide.sinuschat.desktop.ui.SinusColors
 import pl.sinusoide.sinuschat.desktop.ui.anim.Motion
+import pl.sinusoide.sinuschat.desktop.ui.anim.SineLoader
 import pl.sinusoide.sinuschat.desktop.ui.icons.SinusIcon
 import pl.sinusoide.sinuschat.link.AccountCard
 import pl.sinusoide.sinuschat.link.ChatMessage
+import pl.sinusoide.sinuschat.link.PictureCheck
+import pl.sinusoide.sinuschat.link.SiteLink
 import java.io.File
 
 internal class AccountViews {
@@ -121,8 +134,53 @@ internal class AccountDraft {
     var problem by mutableStateOf<Problem?>(null)
         private set
 
-    val empty: Boolean get() = login.isEmpty() && password.isEmpty() && keyData == null
-    val ready: Boolean get() = login.isNotBlank() && if (byKey) keyData != null else password.isNotEmpty()
+    enum class IconState { OFFER, LOADING, DONE, FAILED, OWN }
+
+    var title by mutableStateOf("")
+    var site by mutableStateOf("")
+        private set
+    var icon by mutableStateOf<ByteArray?>(null)
+        private set
+    var iconState by mutableStateOf(IconState.OFFER)
+        private set
+
+    var imageBad by mutableStateOf(false)
+        private set
+
+    val link: String? get() = SiteLink.normalize(site)
+
+    fun changeSite(text: String) {
+        val before = link?.let { SiteLink.host(it) }
+        site = text.take(SiteLink.MAX)
+        if (link?.let { SiteLink.host(it) } != before && iconState != IconState.OWN) dropIcon()
+    }
+
+    fun takeImage(data: ByteArray?) {
+        imageBad = data == null
+        if (data == null) return
+        icon = data
+        iconState = IconState.OWN
+    }
+
+    fun dropIcon() {
+        icon = null
+        imageBad = false
+        iconState = IconState.OFFER
+    }
+
+    suspend fun fetchIcon(get: suspend (String) -> ByteArray?) {
+        val url = link ?: return
+        if (iconState != IconState.OFFER && iconState != IconState.FAILED) return
+        imageBad = false
+        iconState = IconState.LOADING
+        val data = get(url)
+        if (iconState != IconState.LOADING || link?.let { SiteLink.host(it) } != SiteLink.host(url)) return
+        icon = data
+        iconState = if (data != null) IconState.DONE else IconState.FAILED
+    }
+
+    val empty: Boolean get() = title.isEmpty() && site.isEmpty() && login.isEmpty() && password.isEmpty() && keyData == null && icon == null
+    val ready: Boolean get() = login.isNotBlank() && (site.isBlank() || link != null) && if (byKey) keyData != null else password.isNotEmpty()
 
     fun take(name: String, data: ByteArray?) {
         problem = when {
@@ -147,16 +205,50 @@ internal class AccountDraft {
     fun card(): AccountCard? {
         val made = if (byKey) keyData?.let { AccountCard.withFile(kind, login, keyName, it) }
             else AccountCard(kind, login, password).clean()?.takeIf { it.password.isNotEmpty() }
-        return made?.takeIf { it.login.isNotEmpty() }
+        return made?.takeIf { it.login.isNotEmpty() }?.withSite(title, site, icon)
     }
 
     fun wipe() {
         dropKey()
+        dropIcon()
+        title = ""
+        site = ""
         login = ""
         password = ""
     }
 
     companion object {
+        private const val IMAGE_BYTES = 40L * 1024 * 1024
+        private const val IMAGE_PIXELS = 120_000_000L
+
+        fun readImage(file: File): ByteArray? =
+            runCatching { file.takeIf { it.length() in 1..IMAGE_BYTES }?.readBytes()?.let { ownImage(it) } }.getOrNull()
+
+        fun ownImage(source: ByteArray): ByteArray? = runCatching {
+            val codec = Codec.makeFromData(Data.makeFromBytes(source))
+            val pixels = codec.width.toLong() * codec.height
+            codec.close()
+            if (pixels > IMAGE_PIXELS) return null
+            val side = AccountCard.MAX_ICON_SIDE
+            val image = org.jetbrains.skia.Image.makeFromEncoded(source)
+            val surface = Surface.makeRasterN32Premul(side, side)
+            try {
+                val cut = minOf(image.width, image.height).toFloat()
+                surface.canvas.clear(-1)
+                surface.canvas.drawImageRect(
+                    image, Rect.makeXYWH((image.width - cut) / 2, (image.height - cut) / 2, cut, cut),
+                    Rect.makeWH(side.toFloat(), side.toFloat()), FilterMipmap(FilterMode.LINEAR, MipmapMode.LINEAR), null, true
+                )
+                val small = surface.makeImageSnapshot()
+                listOf(90, 75, 60, 40, 20).firstNotNullOfOrNull { q ->
+                    small.encodeToData(EncodedImageFormat.JPEG, q)?.bytes?.takeIf { it.size <= AccountCard.MAX_ICON }
+                }
+            } finally {
+                surface.close()
+                image.close()
+            }
+        }.getOrNull()
+
         fun read(file: File): ByteArray? =
             runCatching { file.inputStream().use { it.readNBytes(AccountCard.MAX_FILE + 1) } }.getOrNull()
     }
@@ -187,6 +279,9 @@ internal fun AccountBox(store: ChatStore, m: ChatMessage) {
     val iconInk = if (onDark && onMineColor == Color.White) Color.White else SinusColors.primary
     val turn by animateFloatAsState(if (open) 180f else 0f, tween(220))
     val tip = if (open) a.tapHide else a.tap
+    val icon = remember(card.icon) { card.iconBytes()?.let { store.media.decode(it) } }
+    val photo = remember(card.icon) { PictureCheck.isPhoto(card.iconBytes()) }
+    val uri = LocalUriHandler.current
 
     fun copy(text: String) {
         if (SecretClipboard.copy(text)) store.emit(ChatEvent.Info(copied))
@@ -209,14 +304,18 @@ internal fun AccountBox(store: ChatStore, m: ChatMessage) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
-                Modifier.size(40.dp).clip(CircleShape).background(if (onDark) Color(0x50FFFFFF) else SinusColors.primary.copy(alpha = 0.18f)),
+                Modifier.size(40.dp).clip(CircleShape).background(if (icon != null) Color.White else if (onDark) Color(0x50FFFFFF) else SinusColors.primary.copy(alpha = 0.18f)),
                 contentAlignment = Alignment.Center
             ) {
-                SinusIcon("ic_key", iconInk, Modifier.size(22.dp))
+                if (icon != null) Image(icon, null, Modifier.size(if (photo) 40.dp else 24.dp))
+                else SinusIcon("ic_key", iconInk, Modifier.size(22.dp))
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(a.title, color = ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    card.title.ifEmpty { a.title }, color = ink, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis
+                )
                 Text(tip, color = soft, fontSize = 11.5.sp, modifier = Modifier.padding(top = 2.dp))
             }
             SinusIcon("ic_chevron_down", ink, Modifier.size(30.dp).padding(4.dp).graphicsLayer { rotationZ = turn })
@@ -227,6 +326,12 @@ internal fun AccountBox(store: ChatStore, m: ChatMessage) {
             exit = shrinkVertically(tween(200, easing = Motion.ease)) + fadeOut(tween(140))
         ) {
             Column(Modifier.fillMaxWidth()) {
+                if (card.site.isNotEmpty()) {
+                    AccountRow(a.site, card.site, ink, soft) {
+                        RowButton("ic_language", a.open, ink) { uri.openUri(card.site) }
+                        RowButton("ic_copy", a.copyOf(a.site), ink) { copy(card.site) }
+                    }
+                }
                 if (card.login.isNotEmpty()) {
                     val name = a.kindOf(card.kind)
                     AccountRow(name, card.login, ink, soft) {
@@ -293,16 +398,20 @@ private fun RowButton(icon: String, label: String, tint: Color, onClick: () -> U
     }
 }
 
-private val plate: Color get() = if (SinusColors.palette.backdrop) Color(0x17FFFFFF) else SinusColors.surfaceVariant
-private val mark: Color get() = if (SinusColors.palette.backdrop) Color.White.copy(alpha = 0.9f) else SinusColors.primary
+internal val plate: Color get() = if (SinusColors.palette.backdrop) Color(0x17FFFFFF) else SinusColors.surfaceVariant
+internal val mark: Color get() = if (SinusColors.palette.backdrop) Color.White.copy(alpha = 0.9f) else SinusColors.primary
 
 @Composable
-internal fun AccountDialog(draft: AccountDraft, onDismiss: () -> Unit, onSend: (AccountCard) -> Unit) {
+internal fun AccountDialog(draft: AccountDraft, store: ChatStore, onDismiss: () -> Unit, onSend: (AccountCard) -> Unit) {
     val s = LocalChatStrings.current
     val a = remember(s) { AccountStrings.of(s) }
     val login = remember { FocusRequester() }
     val password = remember { FocusRequester() }
+    val title = remember { FocusRequester() }
+    val site = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
+
+    val sites = remember(draft) { store.canAddSite() }
 
     fun send() {
         draft.card()?.let(onSend)
@@ -316,8 +425,13 @@ internal fun AccountDialog(draft: AccountDraft, onDismiss: () -> Unit, onSend: (
         }
     }
 
-    LaunchedEffect(draft) { runCatching { login.requestFocus() } }
-    DialogCard(460, 660) {
+    fun pickImage() {
+        val file = MediaActions.chooseOpen(a.imagePick, many = false).firstOrNull() ?: return
+        scope.launch { draft.takeImage(withContext(Dispatchers.IO) { AccountDraft.readImage(file) }) }
+    }
+
+    LaunchedEffect(draft) { runCatching { (if (sites) title else login).requestFocus() } }
+    DialogCard(460, if (sites) 820 else 660) {
         Column(
             Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
                 .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 4.dp)
@@ -331,6 +445,35 @@ internal fun AccountDialog(draft: AccountDraft, onDismiss: () -> Unit, onSend: (
                     Text(a.title, color = SinusColors.textPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                     Text(a.desc, color = SinusColors.textSecondary, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 2.dp))
                 }
+            }
+            if (sites) {
+                Field(
+                    a.optionalOf(a.label), draft.title, { draft.title = it.take(AccountCard.MAX_TITLE) }, title, hide = false,
+                    onEnter = { runCatching { site.requestFocus() } }
+                )
+                Spacer(Modifier.height(10.dp))
+                Field(
+                    a.optionalOf(a.site), draft.site, draft::changeSite, site, hide = false,
+                    onEnter = { runCatching { login.requestFocus() } }
+                )
+                if (draft.site.isNotBlank() && draft.link == null) Text(
+                    a.siteBad, color = SinusColors.textSecondary, fontSize = 12.5.sp, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp)
+                )
+                AnimatedVisibility(
+                    visible = draft.link != null || draft.iconState == AccountDraft.IconState.OWN,
+                    enter = expandVertically(tween(200, easing = Motion.enter)) + fadeIn(tween(180)),
+                    exit = shrinkVertically(tween(160, easing = Motion.ease)) + fadeOut(tween(120))
+                ) {
+                    IconPicker(draft, a, store) { scope.launch { draft.fetchIcon(store::siteIcon) } }
+                }
+                AnimatedVisibility(
+                    visible = draft.iconState != AccountDraft.IconState.OWN && draft.iconState != AccountDraft.IconState.DONE,
+                    enter = expandVertically(tween(200, easing = Motion.enter)) + fadeIn(tween(180)),
+                    exit = shrinkVertically(tween(160, easing = Motion.ease)) + fadeOut(tween(120))
+                ) {
+                    ImagePicker(draft.imageBad, a, ::pickImage)
+                }
+                Spacer(Modifier.height(14.dp))
             }
             for (pair in AccountCard.KINDS.chunked(2)) {
                 Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -409,7 +552,7 @@ private fun Pill(label: String, on: Boolean, framed: Boolean, modifier: Modifier
 }
 
 @Composable
-private fun Field(
+internal fun Field(
     label: String,
     value: String,
     onChange: (String) -> Unit,
@@ -454,6 +597,74 @@ private fun Field(
             )
         }
         end?.invoke()
+    }
+}
+
+@Composable
+private fun IconPicker(draft: AccountDraft, a: AccountStrings, store: ChatStore, onFetch: () -> Unit) {
+    val state = draft.iconState
+    val picture = draft.icon?.let { data -> remember(data) { store.media.decode(data) } }
+    val active = state == AccountDraft.IconState.OFFER || state == AccountDraft.IconState.FAILED
+    val shape = RoundedCornerShape(SinusColors.radius(16.dp))
+    Row(
+        Modifier.padding(top = 8.dp).fillMaxWidth().heightIn(min = 62.dp).clip(shape).background(plate).border(1.dp, SinusColors.border, shape)
+            .clickable(enabled = active, role = Role.Button, onClick = onFetch)
+            .pointerHoverIcon(if (active) PointerIcon.Hand else PointerIcon.Default)
+            .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+            when {
+                state == AccountDraft.IconState.LOADING -> SineLoader(mark, Modifier.size(34.dp))
+                picture != null && state == AccountDraft.IconState.OWN -> Image(picture, null, Modifier.size(34.dp).clip(CircleShape))
+                picture != null -> Image(picture, null, Modifier.size(26.dp))
+                else -> SinusIcon("ic_language", mark, Modifier.size(24.dp))
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                when (state) {
+                    AccountDraft.IconState.OFFER -> a.iconGet
+                    AccountDraft.IconState.LOADING -> a.iconLoading
+                    AccountDraft.IconState.DONE -> a.iconDone
+                    AccountDraft.IconState.FAILED -> a.iconFailed
+                    AccountDraft.IconState.OWN -> a.imageDone
+                },
+                color = if (state == AccountDraft.IconState.OFFER) mark else SinusColors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold
+            )
+            if (state != AccountDraft.IconState.OWN) Text(
+                when (state) {
+                    AccountDraft.IconState.OFFER -> a.iconNote
+                    AccountDraft.IconState.FAILED -> a.iconRetry
+                    else -> draft.link?.let { SiteLink.host(it) }.orEmpty()
+                },
+                color = SinusColors.textSecondary, fontSize = 12.5.sp, lineHeight = 17.sp
+            )
+        }
+        if (state == AccountDraft.IconState.DONE || state == AccountDraft.IconState.OWN)
+            IconAction("ic_close", if (state == AccountDraft.IconState.OWN) a.imageRemove else a.iconRemove, SinusColors.textSecondary) { draft.dropIcon() }
+    }
+}
+
+@Composable
+private fun ImagePicker(bad: Boolean, a: AccountStrings, onPick: () -> Unit) {
+    val shape = RoundedCornerShape(SinusColors.radius(16.dp))
+    Row(
+        Modifier.padding(top = 8.dp).fillMaxWidth().heightIn(min = 62.dp).clip(shape).background(plate).border(1.dp, SinusColors.border, shape)
+            .clickable(role = Role.Button, onClick = onPick).pointerHoverIcon(PointerIcon.Hand)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) { SinusIcon("ic_image", mark, Modifier.size(24.dp)) }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(a.imagePick, color = mark, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(
+                if (bad) a.imageBad else a.imageNote, color = if (bad) SinusColors.danger else SinusColors.textSecondary,
+                fontSize = 12.5.sp, lineHeight = 17.sp
+            )
+        }
     }
 }
 

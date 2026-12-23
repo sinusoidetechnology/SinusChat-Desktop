@@ -385,7 +385,7 @@ fun MediaContent(store: ChatStore, m: ChatMessage, onOpenImage: (ChatMessage) ->
         m.kind == ChatMessage.KIND_VIDEO -> VideoThumb(store, m) { onOpenImage(m) }
         m.kind == ChatMessage.KIND_VOICE -> VoiceRow(store, m)
         m.kind == ChatMessage.KIND_FILE -> DocCard(store, m)
-        m.kind == ChatMessage.KIND_LOCATION -> LocationBox()
+        m.kind == ChatMessage.KIND_LOCATION -> LocationBox(m)
         m.kind == ChatMessage.KIND_ACCOUNT -> AccountBox(store, m)
     }
 }
@@ -443,16 +443,29 @@ private fun ViewOnceRow(store: ChatStore, m: ChatMessage, onOpen: () -> Unit) {
 }
 
 @Composable
-private fun LocationBox() {
+private fun LocationBox(m: ChatMessage) {
     val s = LocalChatStrings.current
+    val point = remember(m.text) { pl.sinusoide.sinuschat.link.GeoPoint.parse(m.text) }
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
     Column(
-        Modifier.width(240.dp).clip(RoundedCornerShape(6.dp)).background(SinusColors.primary).padding(vertical = 22.dp),
+        Modifier.width(240.dp).clip(RoundedCornerShape(6.dp)).background(SinusColors.primary)
+            .then(
+                if (point == null) Modifier
+                else Modifier.clickable {
+                    uri.openUri("https://www.openstreetmap.org/?mlat=${point.latText}&mlon=${point.lonText}#map=15/${point.latText}/${point.lonText}")
+                }.pointerHoverIcon(PointerIcon.Hand)
+            )
+            .padding(vertical = 22.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         SinusIcon("ic_location", Color.White, Modifier.size(34.dp))
         Spacer(Modifier.height(8.dp))
         Text(s.location, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        Text(s.openOnPhone, color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+        if (point != null) Text(point.toString(), color = Color.White, fontSize = 13.sp)
+        Text(
+            if (point != null) pl.sinusoide.sinuschat.desktop.i18n.ShareStrings.of(s).openMap else s.openOnPhone,
+            color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp
+        )
     }
 }
 

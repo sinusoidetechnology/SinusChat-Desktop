@@ -126,6 +126,104 @@ class AccountSendTest {
     }
 
     @Test
+    fun placeReachesThePhone() {
+        val s = Setup(listOf(LinkFrame.FEATURE_ACCOUNT, LinkFrame.FEATURE_LOCATION))
+        try {
+            val point = assertNotNull(pl.sinusoide.sinuschat.link.GeoPoint.parse("52.2297, 21.0122"))
+            assertTrue(s.store.sendPlace(CONV, point))
+            assertEquals(ChatMessage.KIND_LOCATION, s.store.messages.value.single().kind)
+            s.connect()
+            waitFor { s.phone.received.any { it is LinkFrame.SendLocation } }
+            val sent = s.phone.received.filterIsInstance<LinkFrame.SendLocation>().first()
+            assertEquals(52.2297, sent.lat)
+            assertEquals(21.0122, sent.lon)
+            assertTrue(s.phone.received.none { it is LinkFrame.SendText })
+            s.phone.connection!!.send(LinkFrame.Messages(CONV, listOf(
+                ChatMessage(sent.id, CONV, "me", mine = true, text = point.toString(), kind = ChatMessage.KIND_LOCATION, at = 5, status = "sent")
+            ), LinkFrame.MODE_LATEST, more = false))
+            waitFor { s.store.messages.value.singleOrNull()?.status == "sent" }
+            assertTrue(s.events.none { it is ChatEvent.SendFailed })
+        } finally {
+            s.close()
+        }
+    }
+
+    @Test
+    fun oldPhoneGetsNoPlace() {
+        val s = Setup(listOf(LinkFrame.FEATURE_ACCOUNT))
+        try {
+            val point = assertNotNull(pl.sinusoide.sinuschat.link.GeoPoint.parse("52.2297, 21.0122"))
+            assertTrue(s.store.sendPlace(CONV, point))
+            s.connect()
+            waitFor { s.events.any { it is ChatEvent.SendFailed } }
+            assertTrue(!s.store.sendPlace(CONV, point))
+            assertTrue(s.store.messages.value.isEmpty())
+            assertTrue(s.phone.received.none { it is LinkFrame.SendLocation || it is LinkFrame.SendText })
+        } finally {
+            s.close()
+        }
+    }
+
+    private fun icon(): ByteArray = java.io.ByteArrayOutputStream().also {
+        javax.imageio.ImageIO.write(java.awt.image.BufferedImage(64, 64, java.awt.image.BufferedImage.TYPE_INT_ARGB), "png", it)
+    }.toByteArray()
+
+    @Test
+    fun phoneFetchesTheSiteIcon() {
+        val s = Setup(listOf(LinkFrame.FEATURE_ACCOUNT, LinkFrame.FEATURE_SITE))
+        val icon = icon()
+        try {
+            s.connect()
+            assertTrue(s.store.canAddSite())
+            s.phone.handler = { c, f ->
+                if (f is LinkFrame.SiteIconGet) c.send(LinkFrame.SiteIcon(f.req, when {
+                    "dobra" in f.url -> Base64.getEncoder().encodeToString(icon)
+                    "zla" in f.url -> Base64.getEncoder().encodeToString("<svg/>".toByteArray())
+                    else -> ""
+                }))
+            }
+            val draft = AccountDraft().apply { login = "root"; password = "x"; title = "Panel" }
+            kotlinx.coroutines.runBlocking {
+                draft.changeSite("zla.pl")
+                draft.fetchIcon(s.store::siteIcon)
+                assertEquals(AccountDraft.IconState.FAILED, draft.iconState)
+                draft.changeSite("dobra.pl")
+                assertEquals(AccountDraft.IconState.OFFER, draft.iconState)
+                draft.fetchIcon(s.store::siteIcon)
+                assertEquals(AccountDraft.IconState.DONE, draft.iconState)
+                draft.changeSite("dobra.pl/logowanie")
+                assertContentEquals(icon, draft.icon)
+            }
+            assertEquals("https://dobra.pl", (s.phone.received.last { it is LinkFrame.SiteIconGet } as LinkFrame.SiteIconGet).url)
+            assertTrue(s.store.sendAccount(CONV, assertNotNull(draft.card()), null))
+            waitFor { s.accounts.isNotEmpty() }
+            val sent = s.accounts.single().card
+            assertEquals("Panel", sent.title)
+            assertEquals("https://dobra.pl/logowanie", sent.site)
+            assertContentEquals(icon, sent.iconBytes())
+            draft.changeSite("inna.pl")
+            assertNull(draft.icon)
+            draft.changeSite("nie link")
+            assertFalse(draft.ready)
+            draft.wipe()
+            assertTrue(draft.empty)
+        } finally {
+            s.close()
+        }
+    }
+
+    @Test
+    fun phoneWithoutSitesIsNotAsked() {
+        val s = Setup(listOf(LinkFrame.FEATURE_ACCOUNT))
+        try {
+            s.connect()
+            assertFalse(s.store.canAddSite())
+        } finally {
+            s.close()
+        }
+    }
+
+    @Test
     fun oldPhoneGetsNothing() {
         val s = Setup(emptyList())
         try {
