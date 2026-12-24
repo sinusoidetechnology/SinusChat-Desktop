@@ -112,7 +112,8 @@ data class DeviceState(
     val linkCleanerRemember: Boolean = false,
     val window: WindowBounds? = null,
     val notify: NotifyPrefs = NotifyPrefs(),
-    val aiEnabled: Boolean = false
+    val aiEnabled: Boolean = false,
+    val pinSet: Boolean = false
 ) {
     fun manual(): ManualAddress? =
         manualHost?.takeIf { it.isNotBlank() && manualPort in 1..65535 }?.let { ManualAddress(it, manualPort) }
@@ -124,10 +125,15 @@ data class DeviceState(
         private const val FILE = "device.bin"
         private val json = Json { ignoreUnknownKeys = true }
 
+        fun reachable(): Boolean = SecureStore.load(FILE) != SecureStore.Stored.Busy
+
         fun load(): DeviceState {
-            val stored = SecureStore.read(FILE)?.let {
-                runCatching { json.decodeFromString(serializer(), String(it, Charsets.UTF_8)) }.getOrNull()
+            val found = SecureStore.load(FILE)
+            check(found != SecureStore.Stored.Busy) { "device state unavailable" }
+            val stored = (found as? SecureStore.Stored.Data)?.let {
+                runCatching { json.decodeFromString(serializer(), String(it.bytes, Charsets.UTF_8)) }.getOrNull()
             }
+            if (stored == null && found != SecureStore.Stored.Missing) SecureStore.setAside(FILE)
             if (stored != null) return if (stored.phone != null && stored.phone.pskBytes.size != pl.sinusoide.sinuschat.link.LinkHandshake.PSK_BYTES) stored.copy(phone = null) else stored
             val id = LinkIdentity.generate()
             val enc = Base64.getEncoder()
@@ -135,7 +141,5 @@ data class DeviceState(
         }
     }
 
-    fun save() {
-        SecureStore.write(FILE, json.encodeToString(serializer(), this).toByteArray(Charsets.UTF_8))
-    }
+    fun save(): Boolean = SecureStore.write(FILE, json.encodeToString(serializer(), this).toByteArray(Charsets.UTF_8))
 }

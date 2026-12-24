@@ -268,7 +268,7 @@ internal fun AccountBox(store: ChatStore, m: ChatMessage) {
     val card = m.account ?: return
     val c = LocalChatStrings.current
     val a = remember(c) { AccountStrings.of(c) }
-    val copied = remember(c) { DetailStrings.of(c).copied }
+    val copied = remember(c) { pl.sinusoide.sinuschat.desktop.i18n.GuardStrings.of(c).secretCopied }
     val save = LocalMediaStrings.current.save
     val views = LocalAccountViews.current
     val open = views.open[m.id] == true

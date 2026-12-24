@@ -90,6 +90,9 @@ class DesktopUpdater(
             return digest.digest().joinToString("") { "%02x".format(it) }
         }
 
+        private fun intact(file: File, sha: String): Boolean =
+            sha.length == 64 && file.isFile && runCatching { sha256(file).equals(sha, ignoreCase = true) }.getOrDefault(false)
+
         fun pendingFile(p: NotifyPrefs, current: String = AppVersion.name, dir: File = updatesDir()): File? {
             val version = p.pendingVersion ?: return null
             val path = p.pendingFile ?: return null
@@ -97,11 +100,13 @@ class DesktopUpdater(
             if (!UpdateManifests.isNewer(version, current)) return null
             val file = File(path).absoluteFile
             if (file.parentFile == null || !file.parentFile.absolutePath.equals(dir.absolutePath, ignoreCase = true)) return null
-            if (!file.isFile) return null
-            return file.takeIf { runCatching { sha256(it).equals(sha, ignoreCase = true) }.getOrDefault(false) }
+            return file.takeIf { intact(it, sha) }
         }
 
         fun shouldApplyAtStart(p: NotifyPrefs): Boolean = p.pendingTries < MAX_START_TRIES && canInstall() && pendingFile(p) != null
+
+        private fun guard(name: String, sha: String) =
+            "if ((Get-FileHash -LiteralPath \$$name -Algorithm SHA256).Hash -ne ${quoted(sha)}) { exit 1 }"
 
         private fun powershell(script: String) {
             val encoded = Base64.getEncoder().encodeToString(script.toByteArray(Charsets.UTF_16LE))
@@ -111,7 +116,8 @@ class DesktopUpdater(
                 .start()
         }
 
-        fun launchInstaller(file: File): Boolean? {
+        fun launchInstaller(file: File, sha: String): Boolean? {
+            if (!intact(file, sha)) return null
             val ext = file.extension.lowercase()
             return when {
                 isWindows() && ext == "msi" -> {
@@ -121,6 +127,7 @@ class DesktopUpdater(
                             "\$msi = ${quoted(file.absolutePath)}",
                             "\$app = ${quoted(app)}",
                             "Start-Sleep -Seconds 2",
+                            guard("msi", sha),
                             "\$p = Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', ('\"' + \$msi + '\"'), '/passive', '/norestart') -Wait -PassThru",
                             "Start-Process -FilePath \$app"
                         ).joinToString("\n")
@@ -133,6 +140,7 @@ class DesktopUpdater(
                         listOf(
                             "\$setup = ${quoted(file.absolutePath)}",
                             "Start-Sleep -Seconds 2",
+                            guard("setup", sha),
                             "Start-Process -FilePath \$setup -ArgumentList '--update'"
                         ).joinToString("\n")
                     )
@@ -259,7 +267,13 @@ class DesktopUpdater(
         val ready = _state.value as? UpdateState.Ready ?: return
         _ask.value = false
         worker.execute {
-            val restart = runCatching { launchInstaller(ready.file) }.getOrNull()
+            if (!intact(ready.file, ready.pkg.sha256)) {
+                ready.file.delete()
+                updatePrefs { it.copy(pendingVersion = null, pendingFile = null, pendingSha = null, pendingTries = 0) }
+                _state.value = UpdateState.Failed(ready.manifest, ready.pkg, UpdateState.Reason.REJECTED)
+                return@execute
+            }
+            val restart = runCatching { launchInstaller(ready.file, ready.pkg.sha256) }.getOrNull()
             if (restart == null) {
                 reveal(ready.file)
                 _state.value = UpdateState.Failed(ready.manifest, ready.pkg, UpdateState.Reason.INSTALL)

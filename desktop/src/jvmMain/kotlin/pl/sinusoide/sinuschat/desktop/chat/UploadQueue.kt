@@ -47,6 +47,8 @@ class UploadQueue(private val link: PhoneLink) {
     @Volatile var onOutcome: ((Outcome) -> Unit)? = null
     @Volatile var onDelivered: ((conv: String, sent: List<Pair<String, Staged>>) -> Unit)? = null
 
+    @Volatile private var era = 0
+
     private val results = ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<LinkFrame.UploadResult>>()
 
     fun stage(conv: String, files: List<File>): List<File> {
@@ -86,6 +88,16 @@ class UploadQueue(private val link: PhoneLink) {
 
     fun toggleOriginal(conv: String, id: String): Boolean = toggle(conv, id) { it.copy(original = !it.original) }?.original == true
 
+    fun reset() {
+        era++
+        val waiting = _staged.value.values.flatten()
+        _staged.value = emptyMap()
+        waiting.filter { it.temp }.forEach { it.file.delete() }
+        onLinkDown()
+        _active.value = emptyList()
+        _itemProgress.value = emptyMap()
+    }
+
     private fun toggle(conv: String, id: String, change: (Staged) -> Staged): Staged? {
         var result: Staged? = null
         _staged.update { m ->
@@ -99,10 +111,11 @@ class UploadQueue(private val link: PhoneLink) {
         if (items.isEmpty()) return null
         _staged.update { it - conv }
         val batch = UUID.randomUUID().toString()
+        val born = era
         val total = items.sumOf { it.size }
         _active.update { it + Active(batch, conv, items.size, 0, total) }
         _itemProgress.update { m -> m + items.associate { it.id to 0f } }
-        thread(isDaemon = true, name = "upload-$batch") { run(batch, conv, items, caption, replyTo, total) }
+        thread(isDaemon = true, name = "upload-$batch") { run(batch, conv, items, caption, replyTo, total, born) }
         return batch to items
     }
 
@@ -111,7 +124,8 @@ class UploadQueue(private val link: PhoneLink) {
         _itemProgress.update { it + (item.id to (itemSent.toFloat() / item.size.coerceAtLeast(1)).coerceIn(0f, 1f)) }
     }
 
-    private fun run(batch: String, conv: String, items: List<Staged>, caption: String, replyTo: String?, total: Long) {
+    private fun run(batch: String, conv: String, items: List<Staged>, caption: String, replyTo: String?, total: Long, born: Int) {
+        fun send(frame: LinkFrame): Boolean = born == era && link.send(frame)
         val future = java.util.concurrent.CompletableFuture<LinkFrame.UploadResult>()
         results[batch] = future
         var sent = 0L
@@ -122,7 +136,7 @@ class UploadQueue(private val link: PhoneLink) {
             for (item in items) {
                 val req = UUID.randomUUID().toString()
                 reqs += req
-                if (!link.send(LinkFrame.UploadStart(req, batch, item.name, item.mime, item.size, item.viewOnce, item.original))) throw Offline()
+                if (!send(LinkFrame.UploadStart(req, batch, item.name, item.mime, item.size, item.viewOnce, item.original))) throw Offline()
                 val buf = ByteArray(LinkFrame.CHUNK_BYTES)
                 var seq = 0
                 var itemSent = 0L
@@ -136,16 +150,16 @@ class UploadQueue(private val link: PhoneLink) {
                         }
                         if (n <= 0) break
                         val data = Base64.getEncoder().encodeToString(if (n == buf.size) buf else buf.copyOf(n))
-                        if (!link.send(LinkFrame.UploadChunk(req, seq++, data))) throw Offline()
+                        if (!send(LinkFrame.UploadChunk(req, seq++, data))) throw Offline()
                         sent += n
                         itemSent += n
                         progress(batch, sent, item, itemSent)
                         if (n < buf.size) break
                     }
                 }
-                if (!link.send(LinkFrame.UploadEnd(req))) throw Offline()
+                if (!send(LinkFrame.UploadEnd(req))) throw Offline()
             }
-            if (!link.send(LinkFrame.UploadCommit(batch, conv, reqs, caption.trim(), replyTo))) throw Offline()
+            if (!send(LinkFrame.UploadCommit(batch, conv, reqs, caption.trim(), replyTo))) throw Offline()
             val result = future.get(5, TimeUnit.MINUTES)
             if (!result.ok) error = result.error ?: LinkFrame.ERROR_FAILED
             else {
@@ -155,7 +169,7 @@ class UploadQueue(private val link: PhoneLink) {
         } catch (_: Offline) {
             error = ERROR_OFFLINE
         } catch (_: Exception) {
-            link.send(LinkFrame.UploadCancel(batch))
+            send(LinkFrame.UploadCancel(batch))
             error = LinkFrame.ERROR_FAILED
         } finally {
             results.remove(batch)
@@ -163,7 +177,7 @@ class UploadQueue(private val link: PhoneLink) {
             _active.update { list -> list.filterNot { it.batch == batch } }
             _itemProgress.update { m -> m - items.map { it.id }.toSet() }
         }
-        onOutcome?.invoke(if (error == null) Outcome.Done(batch, ids) else Outcome.Failed(batch, error))
+        if (born == era) onOutcome?.invoke(if (error == null) Outcome.Done(batch, ids) else Outcome.Failed(batch, error))
     }
 
     fun onFrame(frame: LinkFrame): Boolean {

@@ -16,6 +16,9 @@ on:
 permissions:
   contents: write
 
+env:
+  LINK_REF: 9633cfe221f58bc16b5973b8b1fb70b60382f8ce
+
 concurrency:
   group: desktop-release
   cancel-in-progress: false
@@ -81,6 +84,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: sinusoidetechnology/SinusChat
+          ref: ${{ env.LINK_REF }}
           path: AndroidStudioProjects/SC
           sparse-checkout: |
             link
@@ -161,6 +165,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: sinusoidetechnology/SinusChat
+          ref: ${{ env.LINK_REF }}
           path: AndroidStudioProjects/SC
           sparse-checkout: |
             link

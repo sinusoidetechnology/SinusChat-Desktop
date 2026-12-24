@@ -88,6 +88,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import pl.sinusoide.sinuschat.desktop.i18n.GuardStrings
+import pl.sinusoide.sinuschat.desktop.i18n.LocalChatStrings
 import pl.sinusoide.sinuschat.desktop.i18n.LocalSettingsStrings
 import pl.sinusoide.sinuschat.desktop.i18n.SettingsStrings
 import pl.sinusoide.sinuschat.desktop.security.LockManager
@@ -144,6 +146,7 @@ fun PinScreen(
     user: PinUser? = null
 ) {
     val s = LocalSettingsStrings.current
+    val g = GuardStrings.of(LocalChatStrings.current)
     val config by lock.config.collectAsState()
     val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
@@ -164,7 +167,7 @@ fun PinScreen(
     val autoConfirm = if (mode == PinMode.SET) setAutoConfirm else config.autoConfirm
     val silent = config.silent && config.autoConfirm
     val confirming = mode == PinMode.UNLOCK || mode == PinMode.CONFIRM || mode == PinMode.CONFIRM_DURESS
-    val helloUsable = config.biometric && (mode == PinMode.UNLOCK || mode == PinMode.CONFIRM)
+    val helloUsable = config.biometric && lock.helloReady && (mode == PinMode.UNLOCK || mode == PinMode.CONFIRM)
 
     fun submitLength(): Int {
         if (silent || !autoConfirm) return 0
@@ -194,11 +197,13 @@ fun PinScreen(
         shake++
     }
 
-    fun finishWith(action: () -> Unit) {
+    fun finishWith(before: (() -> Unit)? = null, action: () -> Unit) {
         busy = true
         success = true
         scope.launch {
-            delay(430)
+            val started = System.nanoTime()
+            if (before != null) withContext(Dispatchers.IO) { before() }
+            delay((430 - (System.nanoTime() - started) / 1_000_000).coerceAtLeast(0))
             action()
         }
     }
@@ -213,13 +218,13 @@ fun PinScreen(
         lockout = lock.lockoutRemainingMs()
     }
 
-    fun checkPin() {
+    fun checkPin(ok: Boolean = lock.verifyPin(pin)) {
         val entered = pin
-        if (lock.verifyDuress(entered)) {
-            onWipe(false)
-            return
+        when {
+            ok -> finishWith({ lock.accept(entered) }, onDone)
+            lock.verifyDuress(entered) -> onWipe(false)
+            else -> wrong()
         }
-        if (lock.verifyPin(entered)) finishWith(onDone) else wrong()
     }
 
     fun next() {
@@ -241,15 +246,17 @@ fun PinScreen(
                     messageError = false
                 }
             } else if (pin == firstPin) {
-                val chosen = pin
-                lock.setPin(chosen)
-                lock.setAutoConfirm(setAutoConfirm)
-                finishWith(onDone)
+                if (lock.setPin(pin)) {
+                    lock.setAutoConfirm(setAutoConfirm)
+                    finishWith(action = onDone)
+                } else {
+                    showError(g.saveFailed)
+                }
             } else {
                 showError(s.matchError)
             }
             PinMode.UNLOCK -> checkPin()
-            PinMode.CONFIRM -> if (lock.verifyPin(pin)) finishWith(onDone) else showError(s.incorrectPin)
+            PinMode.CONFIRM -> if (lock.verifyPin(pin)) finishWith(action = onDone) else showError(s.incorrectPin)
             PinMode.SET_DURESS -> if (firstPin.isEmpty()) {
                 if (lock.verifyPin(pin)) {
                     showError(s.duressSameError)
@@ -260,19 +267,18 @@ fun PinScreen(
                     messageError = false
                 }
             } else if (pin == firstPin) {
-                lock.setDuress(pin)
-                finishWith(onDone)
+                if (lock.setDuress(pin)) finishWith(action = onDone) else showError(g.saveFailed)
             } else {
                 showError(s.matchError)
             }
-            PinMode.CONFIRM_DURESS -> if (lock.verifyDuress(pin)) finishWith(onDone) else showError(s.incorrectDuress)
+            PinMode.CONFIRM_DURESS -> if (lock.verifyDuress(pin)) finishWith(action = onDone) else showError(s.incorrectDuress)
         }
     }
 
     fun autoCheck() {
         val reached = submitLength().let { it > 0 && pin.length >= it }
         when (mode) {
-            PinMode.UNLOCK -> if (lock.verifyPin(pin) || lock.verifyDuress(pin) || reached) checkPin()
+            PinMode.UNLOCK -> lock.verifyPin(pin).let { ok -> if (ok || reached || lock.verifyDuress(pin)) checkPin(ok) }
             PinMode.CONFIRM -> if (lock.verifyPin(pin) || reached) next()
             PinMode.CONFIRM_DURESS -> if (lock.verifyDuress(pin) || reached) next()
             PinMode.SET, PinMode.SET_DURESS -> if (firstPin.isNotEmpty() && pin.length == firstPin.length) next()
@@ -299,9 +305,9 @@ fun PinScreen(
         if (busy || !helloUsable) return
         busy = true
         scope.launch {
-            val ok = withContext(Dispatchers.IO) { WindowsHello.verify(s.helloPrompt) }
+            val ok = withContext(Dispatchers.IO) { WindowsHello.verify(s.helloPrompt) && lock.openWithHello() }
             busy = false
-            if (ok) finishWith(onDone)
+            if (ok) finishWith(action = onDone)
         }
     }
 
@@ -571,7 +577,7 @@ fun PinScreen(
 }
 
 @Composable
-private fun LockRing(danger: Boolean, success: Boolean, shake: Int, ringSize: Dp = 104.dp) {
+internal fun LockRing(danger: Boolean, success: Boolean, shake: Int, ringSize: Dp = 104.dp) {
     val transition = rememberInfiniteTransition()
     val angle by transition.animateFloat(
         initialValue = 0f,

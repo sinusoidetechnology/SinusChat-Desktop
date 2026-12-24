@@ -64,6 +64,17 @@ class ThemeStore(
     private val exec = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "themes").apply { isDaemon = true } }
 
     init {
+        showSaved()
+    }
+
+    fun loadSaved() {
+        val saved = cache.loadThemes().associateBy { it.conv }
+        _info.update { saved + it }
+        persist()
+        showSaved()
+    }
+
+    private fun showSaved() {
         val saved = _info.value.values.filter { it.id == CUSTOM }
         if (saved.isNotEmpty()) exec.execute {
             for (i in saved) {

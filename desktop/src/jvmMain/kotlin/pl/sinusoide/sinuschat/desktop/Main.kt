@@ -103,6 +103,16 @@ fun main(args: Array<String>) {
     } catch (_: Exception) {
         null
     }
+    if (!DeviceState.reachable()) {
+        val text = pl.sinusoide.sinuschat.desktop.i18n.GuardStrings.of(AppLanguage.effective(null).chat).startFailed
+        runCatching {
+            javax.swing.JOptionPane.showMessageDialog(
+                null, "<html><body style='width:320px'>$text</body></html>", "SinusChat", javax.swing.JOptionPane.WARNING_MESSAGE
+            )
+        }
+        instance?.release()
+        return
+    }
     if (applyPendingUpdate()) {
         instance?.release()
         return
@@ -120,7 +130,7 @@ private fun applyPendingUpdate(): Boolean = runCatching {
     if (!pl.sinusoide.sinuschat.desktop.update.DesktopUpdater.shouldApplyAtStart(device.notify)) return false
     val file = pl.sinusoide.sinuschat.desktop.update.DesktopUpdater.pendingFile(device.notify) ?: return false
     device.copy(notify = device.notify.copy(pendingTries = device.notify.pendingTries + 1)).save()
-    pl.sinusoide.sinuschat.desktop.update.DesktopUpdater.launchInstaller(file) == true
+    pl.sinusoide.sinuschat.desktop.update.DesktopUpdater.launchInstaller(file, device.notify.pendingSha.orEmpty()) == true
 }.getOrDefault(false)
 
 private fun runApp(
@@ -142,7 +152,16 @@ private fun runApp(
         if (pl.sinusoide.sinuschat.desktop.system.AppMode.portable) null
         else pl.sinusoide.sinuschat.desktop.update.DesktopUpdater({ link.notifyPrefs.value }, { change -> link.updateNotify(change) }).also { it.cleanDownloads() }
     }
-    val lock = remember { LockManager().also { l -> link.onUnpaired = { l.wipe(); ai.wipe() } } }
+    val lock = remember {
+        LockManager(mark = link).also { l ->
+            link.onUnpaired = {
+                l.wipe()
+                ai.wipe()
+                pl.sinusoide.sinuschat.desktop.ui.chat.MediaActions.cleanTemp()
+            }
+        }
+    }
+    fun hush() = lock.locked.value || pl.sinusoide.sinuschat.desktop.legal.TermsGate.required.value
     val background = remember { kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO) }
     val proximity = remember { pl.sinusoide.sinuschat.desktop.security.ProximityGuard(background, lock, link::proximityKey) }
     val proximitySetup = remember { pl.sinusoide.sinuschat.desktop.security.ProximitySetupFlow(background, link, lock, proximity) }
@@ -194,6 +213,7 @@ private fun runApp(
     }
 
     val quit = {
+        pl.sinusoide.sinuschat.desktop.security.SecretClipboard.clear()
         ai.shutdown()
         store.shutdown()
         link.stop()
@@ -217,6 +237,8 @@ private fun runApp(
             pl.sinusoide.sinuschat.desktop.call.RingTone.notification(p.notif, p.notifVolume)
         }
     }
+    val lockedNow by lock.locked.collectAsState()
+    LaunchedEffect(lockedNow) { if (lockedNow) tray.clear() }
     val popupChat = AppLanguage.effective(setupNow.language).chat
     val popupPriv = pl.sinusoide.sinuschat.desktop.i18n.PrivacySyncStrings.of(popupChat)
     pl.sinusoide.sinuschat.desktop.ui.NotificationPopups(
@@ -226,8 +248,13 @@ private fun runApp(
             popupPriv.replyAction, popupPriv.replyHint, popupPriv.replySend
         ),
         onReply = { conv, text ->
-            link.send(LinkFrame.SendText(java.util.UUID.randomUUID().toString(), conv, text))
-            link.send(LinkFrame.MarkRead(conv))
+            if (hush()) {
+                reveal()
+                openRequest = conv
+            } else {
+                link.send(LinkFrame.SendText(java.util.UUID.randomUUID().toString(), conv, text))
+                link.send(LinkFrame.MarkRead(conv))
+            }
         }
     ) { conv ->
         reveal()
@@ -377,10 +404,11 @@ private fun runApp(
                 last = now
             }
         }
-        LaunchedEffect(openRequest) {
+        LaunchedEffect(openRequest, appLocked) {
             val conv = openRequest ?: return@LaunchedEffect
             if (windowState.placement == WindowPlacement.Floating) window.toFront()
             window.requestFocus()
+            if (appLocked) return@LaunchedEffect
             if (store.openConv.value != conv) store.open(conv)
             openRequest = null
         }
@@ -395,7 +423,7 @@ private fun runApp(
             window.toFront()
             window.requestFocus()
             val cs = pl.sinusoide.sinuschat.desktop.i18n.CallStrings.of(AppLanguage.effective(link.setup.value.language).chat)
-            if (!focused) tray.notify(c.name, if (c.video) cs.incomingVideo else cs.incomingVoice, c.conv, silent = true)
+            if (!focused) tray.notify(if (hush()) "SinusChat" else c.name, if (c.video) cs.incomingVideo else cs.incomingVoice, c.conv, silent = true)
         }
         val groupRing by store.groupCalls.ring.collectAsState()
         LaunchedEffect(groupRing?.conv) {
@@ -406,8 +434,9 @@ private fun runApp(
             window.toFront()
             window.requestFocus()
             val gs = pl.sinusoide.sinuschat.desktop.i18n.GroupStrings.of(AppLanguage.effective(link.setup.value.language).chat)
-            val who = r.starter.ifBlank { gs.groupCall }
-            if (!focused) tray.notify(r.title.ifBlank { gs.groupCall }, if (r.video) gs.incomingVideo(who) else gs.incomingAudio(who), r.conv, silent = true)
+            val quiet = hush()
+            val who = if (quiet) gs.groupCall else r.starter.ifBlank { gs.groupCall }
+            if (!focused) tray.notify(if (quiet) "SinusChat" else r.title.ifBlank { gs.groupCall }, if (r.video) gs.incomingVideo(who) else gs.incomingAudio(who), r.conv, silent = true)
         }
         val startInSettings = remember { settingsMemo }
         val body: @Composable () -> Unit = {
@@ -416,7 +445,7 @@ private fun runApp(
             }, settingsRequest = settingsRequest, ai = ai) { conv, title, body ->
                 if (System.currentTimeMillis() >= link.notifyPrefs.value.mutedUntil) {
                     lastNotified = conv
-                    tray.notify(title, body, conv, reply = link.privacy.value?.notifReply == true && link.isConnected)
+                    tray.notify(title, body, conv, reply = !hush() && link.privacy.value?.notifReply == true && link.isConnected)
                 }
             }
         }
@@ -494,6 +523,7 @@ fun App(
     val aiOn by link.aiEnabled.collectAsState()
     LaunchedEffect(aiOn) { if (!aiOn) ai?.unload() }
     val locked by lock.locked.collectAsState()
+    val broken by lock.broken.collectAsState()
     var settingsOpen by remember { mutableStateOf(startInSettings) }
     LaunchedEffect(settingsRequest) { if (settingsRequest > 0) settingsOpen = true }
     LaunchedEffect(settingsOpen) { onSettingsOpen(settingsOpen) }
@@ -737,7 +767,8 @@ fun App(
                 val myPhoto = pl.sinusoide.sinuschat.desktop.ui.chat.rememberAvatar(
                     store, "", if (me?.avatar?.isNotEmpty() == true) LinkFrame.AVATAR_ME else ""
                 )
-                PinScreen(
+                if (broken) pl.sinusoide.sinuschat.desktop.ui.lock.BrokenLockScreen(onRetry = { lock.retry() }, onReset = { wipe(false) })
+                else PinScreen(
                     lock, PinMode.UNLOCK, onDone = { lock.unlock() }, onWipe = wipe,
                     user = me?.let { pl.sinusoide.sinuschat.desktop.ui.lock.PinUser(it.name, it.color.ifBlank { null }, myPhoto) }
                 )

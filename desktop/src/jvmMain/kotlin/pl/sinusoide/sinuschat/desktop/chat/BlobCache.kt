@@ -1,22 +1,20 @@
 package pl.sinusoide.sinuschat.desktop.chat
 
 import pl.sinusoide.sinuschat.desktop.SecureStore
+import pl.sinusoide.sinuschat.desktop.security.KeyGuard
 import pl.sinusoide.sinuschat.link.LinkCrypto
 import java.io.File
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
-class BlobCache(private val dir: File = File(SecureStore.dir, "blobs"), private val maxBytes: Long = 200L * 1024 * 1024) {
+class BlobCache(
+    private val dir: File = File(SecureStore.dir, "blobs"),
+    private val maxBytes: Long = 200L * 1024 * 1024,
+    private val guard: KeyGuard = KeyGuard.shared
+) {
 
-    @Volatile private var keySpec: SecretKeySpec? = null
-
-    private val key: SecretKeySpec
-        @Synchronized get() = keySpec ?: run {
-            val raw = SecureStore.read(KEY_FILE)?.takeIf { it.size == 32 }
-                ?: LinkCrypto.randomBytes(32).also { SecureStore.write(KEY_FILE, it) }
-            SecretKeySpec(raw, "AES").also { keySpec = it }
-        }
+    private fun key(): SecretKeySpec? = guard.key(KeyGuard.BLOBS)?.let { SecretKeySpec(it, "AES") }
 
     private fun fileFor(name: String) = File(dir, LinkCrypto.fingerprint(name.toByteArray()) + ".bin")
 
@@ -25,6 +23,7 @@ class BlobCache(private val dir: File = File(SecureStore.dir, "blobs"), private 
         if (!f.isFile) return null
         val data = runCatching { f.readBytes() }.getOrNull() ?: return null
         if (data.size < 13) return null
+        val key = key() ?: return null
         return try {
             val c = Cipher.getInstance("AES/GCM/NoPadding")
             c.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, data, 0, 12))
@@ -39,6 +38,7 @@ class BlobCache(private val dir: File = File(SecureStore.dir, "blobs"), private 
     @Synchronized
     fun put(name: String, bytes: ByteArray) {
         try {
+            val key = key() ?: return
             dir.mkdirs()
             val nonce = LinkCrypto.randomBytes(12)
             val c = Cipher.getInstance("AES/GCM/NoPadding")
@@ -47,10 +47,7 @@ class BlobCache(private val dir: File = File(SecureStore.dir, "blobs"), private 
             val target = fileFor(name)
             val tmp = File(dir, target.name + ".tmp")
             tmp.writeBytes(nonce + c.doFinal(bytes))
-            if (!tmp.renameTo(target)) {
-                target.delete()
-                tmp.renameTo(target)
-            }
+            SecureStore.replace(tmp, target)
             trim()
         } catch (_: Exception) {
         }
@@ -76,11 +73,6 @@ class BlobCache(private val dir: File = File(SecureStore.dir, "blobs"), private 
     @Synchronized
     fun wipe() {
         dir.listFiles()?.forEach { it.delete() }
-        SecureStore.delete(KEY_FILE)
-        keySpec = null
-    }
-
-    companion object {
-        private const val KEY_FILE = "blob.key"
+        guard.forget(KeyGuard.BLOBS)
     }
 }

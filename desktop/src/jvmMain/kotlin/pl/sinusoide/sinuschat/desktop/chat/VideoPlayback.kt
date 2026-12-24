@@ -48,6 +48,8 @@ class JavaSoundSink(rate: Int, channels: Int) : AudioSink {
 
 private fun systemSink(rate: Int, channels: Int): AudioSink? = runCatching { JavaSoundSink(rate, channels) }.getOrNull()
 
+private val ERROR_CODE = Regex("error (-?\\d+)")
+
 class VideoPlayback(
     private val source: Source,
     private val maxSide: Int = 1920,
@@ -280,14 +282,24 @@ class VideoPlayback(
     }
 
     private fun describe(t: Throwable): String {
-        val size = when (val src = source) {
-            is Source.Path -> src.file.length()
-            is Source.Memory -> src.data.size.toLong()
+        val chain = generateSequence(t) { it.cause }.take(4).joinToString(" ← ") { e ->
+            val code = e.message?.let { ERROR_CODE.find(it) }?.groupValues?.get(1)
+            if (code == null) e.javaClass.simpleName else "${e.javaClass.simpleName} $code"
         }
-        val name = (source as? Source.Path)?.file?.name ?: "memory"
-        val chain = generateSequence(t) { it.cause }.take(4).joinToString(" ← ") { "${it.javaClass.simpleName}: ${it.message}" }
-        val bytes = head().take(16).joinToString(" ") { "%02x".format(it) }
-        return "$chain | $name, $size B, [$bytes] | ${System.getProperty("os.name")} ${System.getProperty("os.arch")}, Java ${System.getProperty("java.version")}"
+        return "$chain | ${container(head())} | ${System.getProperty("os.name")} ${System.getProperty("os.arch")}, Java ${System.getProperty("java.version")}"
+    }
+
+    private fun container(b: ByteArray): String {
+        fun text(from: Int, len: Int) = if (b.size < from + len) "" else String(b, from, len, Charsets.ISO_8859_1)
+        return when {
+            b.isEmpty() -> "empty"
+            text(4, 4) == "ftyp" -> "mp4"
+            text(0, 4) == "\u001aE\u00df\u00a3" -> "webm"
+            text(0, 4) == "RIFF" -> "avi"
+            text(0, 4) == "OggS" -> "ogg"
+            text(0, 3) == "FLV" -> "flv"
+            else -> "unknown"
+        }
     }
 
     private inline fun <T> offer(queue: ArrayBlockingQueue<T>, item: T, stale: () -> Boolean) {

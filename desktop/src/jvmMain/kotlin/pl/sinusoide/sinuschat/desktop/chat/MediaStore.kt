@@ -49,7 +49,11 @@ class MediaStore(private val link: PhoneLink, private val blobs: BlobCache, val 
         @Volatile var touched = System.currentTimeMillis()
     }
 
-    private class Job(val conv: String, val msg: String, val kind: String, val fallback: Boolean = false)
+    private inner class Job(val conv: String, val msg: String, val kind: String, val fallback: Boolean = false) {
+        val born = era
+    }
+
+    @Volatile private var era = 0
 
     private val pending = ConcurrentHashMap<String, Pending>()
     private val queue = LinkedBlockingDeque<Job>()
@@ -265,6 +269,7 @@ class MediaStore(private val link: PhoneLink, private val blobs: BlobCache, val 
 
     private fun onJobDone(job: Job, r: Result) {
         val key = keyOf(job)
+        if (job.born != era) return
         val offline = r is Result.Failed && (r.error == ERROR_OFFLINE || r.error == ERROR_CANCELLED)
         if (r is Result.Failed && r.error == ERROR_OFFLINE) {
             park(job)
@@ -388,7 +393,16 @@ class MediaStore(private val link: PhoneLink, private val blobs: BlobCache, val 
         synchronized(queueLock) { parkQueued() }
     }
 
+    fun onKeys() {
+        tried.clear()
+        _generation.update { it + 1 }
+    }
+
     fun wipe() {
+        era++
+        onLinkDown()
+        queue.clear()
+        _progress.value = emptyMap()
         _thumbs.value = emptyMap()
         _avatars.value = emptyMap()
         _gone.value = emptySet()

@@ -199,7 +199,9 @@ class VideoPlaybackTest {
         assertNotNull(p.state.value.error, "no error: ${p.state.value}")
         assertFalse(p.state.value.ready)
         assertEquals(VideoPlayback.Failure.NOT_VIDEO, p.state.value.failure)
-        assertTrue("5000 B" in p.state.value.error.orEmpty(), p.state.value.error)
+        val error = p.state.value.error.orEmpty()
+        assertTrue("| unknown |" in error, error)
+        assertFalse("broken" in error || "5000" in error || dir.path in error, error)
     }
 
     @Test

@@ -24,7 +24,7 @@ class SafeEngineTest {
         }
         for (url in listOf(
             "https://sinusoide.pl.evil.com", "https://evilsinusoide.pl", "https://user@sinusoide.pl", "https://sinusoide.pl:8443",
-            "ftp://sinusoide.pl", "https://ko-fi.com/someoneelse", "https://example.com", "javascript:alert(1)"
+            "ftp://sinusoide.pl", "http://sinusoide.pl", "http://ko-fi.com/sinusoide", "https://sinusoide.pl:80", "https://ko-fi.com/someoneelse", "https://example.com", "javascript:alert(1)"
         )) {
             assertFalse(SafeEngine.isExempt(url), url)
         }

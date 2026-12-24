@@ -114,6 +114,7 @@ object MediaActions {
     )
 
     fun cleanTemp() {
+        runCatching { File(pl.sinusoide.sinuschat.desktop.SecureStore.dir, "video-errors.log").delete() }
         runCatching { openDir.deleteRecursively() }
         runCatching { sandboxDir.deleteRecursively() }
         runCatching { File(System.getProperty("java.io.tmpdir"), "sinuschat-paste").deleteRecursively() }
@@ -178,7 +179,7 @@ object MediaActions {
 
     fun logVideoError(details: String) {
         runCatching {
-            val log = File(pl.sinusoide.sinuschat.desktop.SecureStore.dir, "video-errors.log")
+            val log = File(pl.sinusoide.sinuschat.desktop.SecureStore.dir, "video.log")
             if (log.length() > 64 * 1024) log.writeText(log.readText().takeLast(32 * 1024))
             log.appendText("${java.time.LocalDateTime.now()}  $details\n")
         }

@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import pl.sinusoide.sinuschat.desktop.SecureStore
+import pl.sinusoide.sinuschat.desktop.security.KeyGuard
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedDeque
@@ -73,9 +74,12 @@ sealed class AiLoad {
 enum class AiNotice { NO_SPACE, BAD_FILE, DOWNLOAD_FAILED, LOAD_FAILED, GPU_FALLBACK, CUT, TOO_LONG, REPLY_FAILED, UNSUPPORTED, SAVED, SAVE_FAILED }
 
 class AiStore(
-    private val read: () -> ByteArray? = { SecureStore.read(FILE) },
-    private val write: (ByteArray) -> Unit = { SecureStore.write(FILE, it) }
+    private val read: () -> ByteArray? = ::readSealed,
+    private val write: (ByteArray) -> Unit = { data -> KeyGuard.shared.seal(KeyGuard.AI, data)?.let { SecureStore.write(FILE, it) } },
+    private val trust: AiTrust = AiTrust(),
+    whenOpen: (() -> Unit) -> Unit = KeyGuard.shared::whenOpen
 ) {
+    @Volatile private var loaded = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
     private val engine = AiEngine(File(AiSystem.dir(), "engine.pid"))
@@ -97,12 +101,10 @@ class AiStore(
     private val _load = MutableStateFlow<AiLoad>(AiLoad.Idle)
     val load: StateFlow<AiLoad> = _load.asStateFlow()
 
-    private val saved: AiSaved = runCatching { read()?.let { json.decodeFromString(AiSaved.serializer(), String(it, Charsets.UTF_8)) } }.getOrNull() ?: AiSaved()
-
-    private val _prefs = MutableStateFlow(saved.prefs)
+    private val _prefs = MutableStateFlow(AiPrefs())
     val prefs: StateFlow<AiPrefs> = _prefs.asStateFlow()
 
-    private val _history = MutableStateFlow(saved.chats.sortedByDescending { it.updatedAt })
+    private val _history = MutableStateFlow<List<AiChat>>(emptyList())
     val history: StateFlow<List<AiChat>> = _history.asStateFlow()
 
     private val _chat = MutableStateFlow(AiChat(newId()))
@@ -113,6 +115,21 @@ class AiStore(
 
     private val _notices = MutableSharedFlow<AiNotice>(extraBufferCapacity = 8)
     val notices: SharedFlow<AiNotice> = _notices.asSharedFlow()
+
+    init {
+        whenOpen(::loadSaved)
+    }
+
+    @Synchronized
+    private fun loadSaved() {
+        if (loaded) return
+        val raw = read()
+        val saved = runCatching { raw?.let { json.decodeFromString(AiSaved.serializer(), String(it, Charsets.UTF_8)) } }.getOrNull() ?: AiSaved()
+        _prefs.value = saved.prefs
+        _history.value = saved.chats.sortedByDescending { it.updatedAt }
+        loaded = true
+        if (raw != null) persist()
+    }
 
     val selected: AiModel? get() = AiCatalog.model(_prefs.value.modelId)?.takeIf { _files.value[it.id] is AiFileState.Ready }
 
@@ -160,6 +177,7 @@ class AiStore(
                 onVerify = { setFile(id, AiFileState.Verifying) }
             )
             current = null
+            if (outcome is AiDownloader.Outcome.Done) trust.remember(AiSystem.modelFile(model), model.file.sha256)
             setFile(id, if (outcome is AiDownloader.Outcome.Done) AiFileState.Ready else AiFileState.Missing)
             report(outcome)
             if (outcome is AiDownloader.Outcome.Done && _prefs.value.modelId == null) select(model)
@@ -181,6 +199,7 @@ class AiStore(
             return false
         }
         val ok = AiDownloader.unzip(zip, AiSystem.engineDir(build)) && engineExe()?.isFile == true
+        if (ok) trust.rememberFolder(AiSystem.engineDir(build))
         zip.delete()
         AiSystem.dir().listFiles { f -> f.isDirectory && f.name.startsWith("engine-") && f.name != AiSystem.engineDir(build).name }
             ?.forEach { it.deleteRecursively() }
@@ -228,12 +247,17 @@ class AiStore(
     private fun ensureLoaded(model: AiModel): Boolean = synchronized(this) {
         val l = _load.value
         if (l is AiLoad.Ready && l.model.id == model.id && engine.running) return true
-        val exe = engineExe()?.takeIf { it.isFile } ?: run {
-            _engineFile.value = AiFileState.Missing
+        _load.value = AiLoad.Loading(model)
+        val exe = trustedEngine() ?: run {
             _load.value = AiLoad.Failed(model)
             return false
         }
-        _load.value = AiLoad.Loading(model)
+        if (!trust.check(AiSystem.modelFile(model), model.file.sha256)) {
+            setFile(model.id, AiFileState.Missing)
+            _load.value = AiLoad.Failed(model)
+            _notices.tryEmit(AiNotice.BAD_FILE)
+            return false
+        }
         val gpu = _prefs.value.useGpu
         var ok = engine.start(model, exe, gpu)
         var usedGpu = gpu
@@ -245,6 +269,17 @@ class AiStore(
         _load.value = if (ok) AiLoad.Ready(model, usedGpu) else AiLoad.Failed(model)
         if (!ok) _notices.tryEmit(AiNotice.LOAD_FAILED)
         return ok
+    }
+
+    private fun trustedEngine(): File? {
+        val build = AiCatalog.engine() ?: return null
+        val dir = AiSystem.engineDir(build)
+        val exe = File(dir, build.server)
+        if (exe.isFile && trust.checkFolder(dir)) return exe
+        engine.stop()
+        dir.deleteRecursively()
+        _engineFile.value = AiFileState.Missing
+        return if (ensureEngine()) exe.takeIf { it.isFile } else null
     }
 
     fun unload() {
@@ -412,6 +447,7 @@ class AiStore(
 
     @Synchronized
     private fun persist() {
+        if (!loaded) return
         runCatching {
             val data = AiSaved(_prefs.value, _history.value)
             write(json.encodeToString(AiSaved.serializer(), data).toByteArray(Charsets.UTF_8))
@@ -428,6 +464,7 @@ class AiStore(
 
     fun wipe() {
         stop()
+        loaded = true
         _history.value = emptyList()
         _chat.value = AiChat(newId())
         _prefs.update { AiPrefs(modelId = it.modelId, useGpu = it.useGpu) }
@@ -443,6 +480,11 @@ class AiStore(
     private fun newId() = UUID.randomUUID().toString()
 
     companion object {
+        private fun readSealed(): ByteArray? {
+            val raw = SecureStore.read(FILE) ?: return null
+            return if (KeyGuard.isSealed(raw)) KeyGuard.shared.unseal(KeyGuard.AI, raw) else raw
+        }
+
         const val FILE = "sinia.bin"
         private const val MAX_CHATS = 60
         private const val IDLE_UNLOAD_MS = 15 * 60_000L

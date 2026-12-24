@@ -60,7 +60,7 @@ class PhoneLink(
     private val discovery: Discovery = pl.sinusoide.sinuschat.desktop.net.CompositeDiscovery(
         listOf(PhoneDiscovery(), pl.sinusoide.sinuschat.desktop.net.WindowsDnsSd())
     )
-) {
+) : pl.sinusoide.sinuschat.desktop.security.PinMark {
 
     companion object {
         val APP_NAME: String = "SinusChat Desktop " + AppVersion.name
@@ -118,6 +118,10 @@ class PhoneLink(
         updateDevice { it.copy(aiEnabled = on) }
         _aiEnabled.value = on
     }
+
+    override var pinSet: Boolean
+        get() = device.pinSet
+        set(value) = updateDevice { it.copy(pinSet = value) }
 
     val savedWindow: WindowBounds? get() = device.window
 

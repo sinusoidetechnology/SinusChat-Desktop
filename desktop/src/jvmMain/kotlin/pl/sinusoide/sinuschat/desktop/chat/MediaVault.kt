@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import pl.sinusoide.sinuschat.desktop.SecureStore
+import pl.sinusoide.sinuschat.desktop.security.KeyGuard
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.EOFException
@@ -20,8 +21,8 @@ import javax.crypto.spec.SecretKeySpec
 class MediaVault(
     private val dir: File = File(SecureStore.dir, "media"),
     private val maxBytes: Long = 20L * 1024 * 1024 * 1024,
-    private val keySource: () -> ByteArray = ::storedKey,
-    private val forgetKey: () -> Unit = { SecureStore.delete(KEY_FILE) },
+    private val keySource: () -> ByteArray? = { KeyGuard.shared.key(KeyGuard.MEDIA) },
+    private val forgetKey: () -> Unit = { KeyGuard.shared.forget(KeyGuard.MEDIA) },
     private val indexRead: () -> ByteArray? = { SecureStore.read(INDEX_FILE) },
     private val indexWrite: (ByteArray) -> Unit = { SecureStore.write(INDEX_FILE, it) }
 ) {
@@ -79,8 +80,11 @@ class MediaVault(
         _version.update { it + 1 }
     }
 
+    private val ready: Boolean
+        @Synchronized get() = keySpec != null || keySource()?.let { keySpec = SecretKeySpec(it, "AES") } != null
+
     private val key: SecretKeySpec
-        @Synchronized get() = keySpec ?: SecretKeySpec(keySource(), "AES").also { keySpec = it }
+        get() = keySpec.takeIf { ready } ?: error("vault closed")
 
     private fun fileFor(name: String): File {
         val hash = MessageDigest.getInstance("SHA-256").digest(name.toByteArray(Charsets.UTF_8))
@@ -98,7 +102,7 @@ class MediaVault(
 
     fun read(name: String): ByteArray? {
         val f = fileFor(name)
-        if (!f.isFile) return null
+        if (!f.isFile || !ready) return null
         return runCatching {
             val out = java.io.ByteArrayOutputStream(f.length().coerceIn(0L, Int.MAX_VALUE.toLong()).toInt())
             f.inputStream().buffered().use { decrypt(name, it, out) }
@@ -113,7 +117,7 @@ class MediaVault(
 
     fun export(name: String, dest: File): Boolean {
         val f = fileFor(name)
-        if (!f.isFile) return false
+        if (!f.isFile || !ready) return false
         dest.parentFile?.mkdirs()
         val part = File(dest.parentFile, dest.name + ".part")
         return runCatching {
@@ -183,13 +187,11 @@ class MediaVault(
     private fun write(name: String, meta: Meta?, body: (OutputStream) -> Unit): Boolean {
         val target = fileFor(name)
         val tmp = File(dir, target.name + ".tmp")
+        if (!ready) return false
         return runCatching {
             dir.mkdirs()
             tmp.outputStream().buffered().use { raw -> EncryptingStream(name, raw).use(body) }
-            if (!tmp.renameTo(target)) {
-                target.delete()
-                check(tmp.renameTo(target))
-            }
+            SecureStore.replace(tmp, target)
             if (meta != null) {
                 index()[target.name] = meta
                 saveIndex()
@@ -307,13 +309,8 @@ class MediaVault(
 
     companion object {
         private const val CHUNK = 1024 * 1024
-        private const val KEY_FILE = "media.key"
         private const val INDEX_FILE = "media.index"
         private val MAGIC = byteArrayOf('S'.code.toByte(), 'C'.code.toByte(), 'M'.code.toByte(), '1'.code.toByte())
-
-        private fun storedKey(): ByteArray =
-            SecureStore.read(KEY_FILE)?.takeIf { it.size == 32 }
-                ?: ByteArray(32).also { SecureRandom().nextBytes(it); SecureStore.write(KEY_FILE, it) }
 
         fun fileKey(msg: String) = "f:$msg"
         fun voiceKey(msg: String) = "v:$msg"

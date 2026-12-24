@@ -618,6 +618,7 @@ private fun LockPage(
 ) {
     val s = LocalSettingsStrings.current
     val config by lock.config.collectAsState()
+    val g = pl.sinusoide.sinuschat.desktop.i18n.GuardStrings.of(LocalChatStrings.current)
     val hello by produceState(WindowsHello.Availability.NONE) {
         value = withContext(Dispatchers.IO) { WindowsHello.availability() }
     }
@@ -634,7 +635,7 @@ private fun LockPage(
     LaunchedEffect(helloBusy) {
         if (!helloBusy) return@LaunchedEffect
         val ok = withContext(Dispatchers.IO) { WindowsHello.verify(s.helloPrompt) }
-        if (ok) lock.setBiometric(true)
+        if (ok && !lock.setBiometric(true)) onToast(g.helloFailed)
         helloBusy = false
     }
 
@@ -739,8 +740,7 @@ private fun LockPage(
     if (askDisable) {
         ConfirmDialog("ic_codeoff", red, s.disableConfirmTitle, s.disableConfirmDesc, s.disableLock, onDismiss = { askDisable = false }) {
             askDisable = false
-            lock.removePin()
-            onToast(s.lockDisabled)
+            onToast(if (lock.removePin()) s.lockDisabled else g.offFailed)
         }
     }
     if (chooseRange) {

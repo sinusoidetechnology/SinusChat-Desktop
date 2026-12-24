@@ -87,6 +87,15 @@ class ScreenPreviewTest {
     }
 
     @Test
+    fun renderBrokenLock() {
+        for (lang in listOf(AppLanguage.PL, AppLanguage.DE)) {
+            render("lock-broken-${lang.name.lowercase()}", listOf(900L), lang) {
+                pl.sinusoide.sinuschat.desktop.ui.lock.BrokenLockScreen(onRetry = {}, onReset = {})
+            }
+        }
+    }
+
+    @Test
     fun renderSetup() {
         val code = PairingCode.create(LinkIdentity.generate().publicBytes).encode()
         val pairing = LinkState.Pairing(code, 1)

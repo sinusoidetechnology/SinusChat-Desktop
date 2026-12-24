@@ -192,7 +192,7 @@ internal fun VideoStage(
     }
     val details = if (loadError == null) state.error else null
     var copied by remember(details) { mutableStateOf(false) }
-    LaunchedEffect(details) { details?.let { MediaActions.logVideoError(it) } }
+    LaunchedEffect(details) { if (onSave != null) details?.let { MediaActions.logVideoError(it) } }
     var smoothMs by remember(playback) { mutableLongStateOf(0L) }
     LaunchedEffect(playback, state.playing) {
         val p = playback ?: return@LaunchedEffect

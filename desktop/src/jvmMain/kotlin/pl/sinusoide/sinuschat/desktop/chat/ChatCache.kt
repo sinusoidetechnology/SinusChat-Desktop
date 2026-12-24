@@ -6,6 +6,7 @@ import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import pl.sinusoide.sinuschat.desktop.SecureStore
+import pl.sinusoide.sinuschat.desktop.security.KeyGuard
 import pl.sinusoide.sinuschat.link.ChatMessage
 import pl.sinusoide.sinuschat.link.ChatSummary
 import pl.sinusoide.sinuschat.link.LinkCrypto
@@ -18,7 +19,7 @@ import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
-class ChatCache(private val dir: File = File(SecureStore.dir, "cache")) {
+class ChatCache(private val dir: File = File(SecureStore.dir, "cache"), private val guard: KeyGuard = KeyGuard.shared) {
 
     @Serializable
     private data class ChatsFile(val items: List<ChatSummary>, val hidePreviews: Boolean = false)
@@ -29,16 +30,14 @@ class ChatCache(private val dir: File = File(SecureStore.dir, "cache")) {
 
     private val draftsFormat = MapSerializer(String.serializer(), String.serializer())
 
-    @Volatile private var keySpec: SecretKeySpec? = null
+    val ready: Boolean get() = guard.key(KeyGuard.CHATS) != null
 
-    private val key: SecretKeySpec
-        @Synchronized get() = keySpec ?: run {
-            val raw = SecureStore.read(KEY_FILE)?.takeIf { it.size == 32 }
-                ?: LinkCrypto.randomBytes(32).also { SecureStore.write(KEY_FILE, it) }
-            SecretKeySpec(raw, "AES").also { keySpec = it }
-        }
+    fun whenReady(action: () -> Unit) = guard.whenOpen(action)
 
-    private fun seal(plain: ByteArray): ByteArray {
+    private fun key(): SecretKeySpec? = guard.key(KeyGuard.CHATS)?.let { SecretKeySpec(it, "AES") }
+
+    private fun seal(plain: ByteArray): ByteArray? {
+        val key = key() ?: return null
         val nonce = LinkCrypto.randomBytes(12)
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(128, nonce))
@@ -46,6 +45,7 @@ class ChatCache(private val dir: File = File(SecureStore.dir, "cache")) {
     }
 
     private fun open(data: ByteArray): ByteArray? = try {
+        val key = key() ?: return null
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, data, 0, 12))
         c.doFinal(data, 12, data.size - 12)
@@ -64,6 +64,7 @@ class ChatCache(private val dir: File = File(SecureStore.dir, "cache")) {
     }
 
     private fun schedule(name: String, body: () -> ByteArray) {
+        if (!ready) return
         if (pending.put(name, body) != null) return
         try {
             writer.schedule({ write(name) }, 800, TimeUnit.MILLISECONDS)
@@ -76,14 +77,11 @@ class ChatCache(private val dir: File = File(SecureStore.dir, "cache")) {
     private fun write(name: String) {
         val body = pending.remove(name) ?: return
         try {
+            val sealed = seal(body()) ?: return
             dir.mkdirs()
             val tmp = fileFor("$name.tmp")
-            tmp.writeBytes(seal(body()))
-            val target = fileFor(name)
-            if (!tmp.renameTo(target)) {
-                target.delete()
-                tmp.renameTo(target)
-            }
+            tmp.writeBytes(sealed)
+            SecureStore.replace(tmp, fileFor(name))
         } catch (_: Exception) {
         }
     }
@@ -154,12 +152,10 @@ class ChatCache(private val dir: File = File(SecureStore.dir, "cache")) {
     fun wipe() {
         pending.clear()
         dir.listFiles()?.forEach { it.delete() }
-        SecureStore.delete(KEY_FILE)
-        keySpec = null
+        guard.forget(KeyGuard.CHATS)
     }
 
     companion object {
-        private const val KEY_FILE = "cache.key"
         private const val CHATS_FILE = "chats.bin"
         private const val HIDDEN_FILE = "hidden.bin"
         private const val DRAFTS_FILE = "drafts.bin"

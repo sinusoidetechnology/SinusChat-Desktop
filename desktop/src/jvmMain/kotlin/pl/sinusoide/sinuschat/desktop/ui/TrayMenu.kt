@@ -78,6 +78,10 @@ class AppTray {
         synchronized(this) { _popups.value = _popups.value.filter { it.id != id } }
     }
 
+    fun clear() {
+        synchronized(this) { _popups.value = emptyList() }
+    }
+
     internal fun attach(i: TrayIcon?) {
         icon = i
     }

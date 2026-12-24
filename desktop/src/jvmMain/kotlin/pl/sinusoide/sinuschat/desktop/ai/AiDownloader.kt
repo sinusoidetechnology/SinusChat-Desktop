@@ -5,7 +5,6 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URI
-import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 
 class AiDownloader(private val userAgent: String = "SinusChat-Desktop/" + AppVersion.name) {
@@ -28,7 +27,12 @@ class AiDownloader(private val userAgent: String = "SinusChat-Desktop/" + AppVer
 
     fun fetch(file: AiFile, target: File, onProgress: (Long, Long) -> Unit, onVerify: () -> Unit, url: String = file.url): Outcome {
         cancelled = false
-        if (target.isFile && target.length() == file.size) return Outcome.Done
+        if (target.isFile && target.length() == file.size) {
+            onVerify()
+            val sum = AiTrust.sha256(target) { cancelled }
+            if (cancelled) return Outcome.Cancelled
+            if (sum.equals(file.sha256, ignoreCase = true)) return Outcome.Done
+        }
         val part = File(target.parentFile, target.name + ".part")
         target.parentFile.mkdirs()
         if (part.isFile && part.length() > file.size) part.delete()
@@ -48,13 +52,12 @@ class AiDownloader(private val userAgent: String = "SinusChat-Desktop/" + AppVer
             if (cancelled) return Outcome.Cancelled
         }
         onVerify()
-        val sum = sha256(part) ?: return if (cancelled) Outcome.Cancelled else Outcome.Failed("read")
+        val sum = AiTrust.sha256(part) { cancelled } ?: return if (cancelled) Outcome.Cancelled else Outcome.Failed("read")
         if (!sum.equals(file.sha256, ignoreCase = true)) {
             part.delete()
             return Outcome.BadFile
         }
-        target.delete()
-        if (!part.renameTo(target)) return Outcome.Failed("rename")
+        if (runCatching { pl.sinusoide.sinuschat.desktop.SecureStore.replace(part, target) }.isFailure) return Outcome.Failed("rename")
         return Outcome.Done
     }
 
@@ -101,20 +104,6 @@ class AiDownloader(private val userAgent: String = "SinusChat-Desktop/" + AppVer
             runCatching { conn.disconnect() }
         }
     }
-
-    private fun sha256(file: File): String? = runCatching {
-        val md = MessageDigest.getInstance("SHA-256")
-        file.inputStream().buffered(1 shl 20).use { input ->
-            val buf = ByteArray(1 shl 20)
-            while (true) {
-                if (cancelled) return null
-                val n = input.read(buf)
-                if (n < 0) break
-                md.update(buf, 0, n)
-            }
-        }
-        md.digest().joinToString("") { "%02x".format(it) }
-    }.getOrNull()
 
     companion object {
         private const val RETRIES = 6

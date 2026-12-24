@@ -39,29 +39,74 @@ data class LockConfig(
     val hasDuress: Boolean get() = duressHash != null
 }
 
-class LockManager(private val file: String = FILE, private val clock: () -> Long = System::currentTimeMillis) {
+interface PinMark {
+    var pinSet: Boolean
+}
+
+private class LooseMark : PinMark {
+    override var pinSet = false
+}
+
+class LockManager(
+    private val file: String = FILE,
+    private val guard: KeyGuard = if (file == FILE) KeyGuard.shared else KeyGuard("$file.guard", emptyList()),
+    private val mark: PinMark = LooseMark(),
+    private val clock: () -> Long = System::currentTimeMillis
+) {
 
     private val json = Json { ignoreUnknownKeys = true }
     private val lock = Any()
 
+    @Volatile private var lost = false
+
     private val _config = MutableStateFlow(load())
     val config: StateFlow<LockConfig> = _config
 
-    private val _locked = MutableStateFlow(_config.value.hasPin)
+    private val _locked = MutableStateFlow(_config.value.hasPin || lost)
     val locked: StateFlow<Boolean> = _locked
+
+    private val _broken = MutableStateFlow(lost && !guard.readable)
+    val broken: StateFlow<Boolean> = _broken
 
     @Volatile private var backgroundSince = 0L
 
-    private fun load(): LockConfig =
-        SecureStore.read(file)?.let { runCatching { json.decodeFromString(LockConfig.serializer(), String(it, Charsets.UTF_8)) }.getOrNull() }
-            ?: LockConfig()
+    private fun load(): LockConfig {
+        val stored = SecureStore.load(file)
+        val known = (stored as? SecureStore.Stored.Data)?.let { d ->
+            runCatching { json.decodeFromString(LockConfig.serializer(), String(d.bytes, Charsets.UTF_8)) }.getOrNull()
+        }
+        if (known?.hasPin == true && (!guard.readable || guard.length == known.pinLength)) {
+            lost = false
+            if (!mark.pinSet) mark.pinSet = true
+            return known
+        }
+        lost = guard.present || mark.pinSet || (known == null && stored != SecureStore.Stored.Missing)
+        if (!lost) {
+            guard.clearOrphans()
+            return known ?: LockConfig()
+        }
+        val base = (known ?: LockConfig()).copy(pinSalt = null, pinHash = null, pinLength = guard.length)
+        return if (known != null || !guard.readable) base
+        else base.copy(failCount = LOCKOUT_AFTER, lockoutEnd = clock() + LOCKOUT_STEP_MS, lockoutDuration = LOCKOUT_STEP_MS)
+    }
 
-    private fun update(change: (LockConfig) -> LockConfig) {
+    fun retry() {
+        synchronized(lock) {
+            if (!_broken.value) return
+            guard.reload()
+            val next = load()
+            _config.value = next
+            _broken.value = lost && !guard.readable
+            _locked.value = next.hasPin || lost
+        }
+    }
+
+    private fun update(change: (LockConfig) -> LockConfig): Boolean {
         synchronized(lock) {
             val next = change(_config.value)
-            if (next == _config.value) return
+            if (next == _config.value) return true
             _config.value = next
-            if (next == LockConfig()) SecureStore.delete(file)
+            return if (next == LockConfig()) SecureStore.delete(file)
             else SecureStore.write(file, json.encodeToString(LockConfig.serializer(), next).toByteArray(Charsets.UTF_8))
         }
     }
@@ -87,37 +132,75 @@ class LockManager(private val file: String = FILE, private val clock: () -> Long
         return runCatching { MessageDigest.isEqual(derive(pin, dec.decode(salt)), dec.decode(hash)) }.getOrDefault(false)
     }
 
-    fun verifyPin(pin: String): Boolean = _config.value.let { matches(pin, it.pinSalt, it.pinHash, it.pinLength) }
+    private fun matchesConfig(pin: String): Boolean = _config.value.let { matches(pin, it.pinSalt, it.pinHash, it.pinLength) }
+
+    fun verifyPin(pin: String): Boolean = when {
+        pin.length < MIN_PIN -> false
+        guard.readable -> guard.open(pin)
+        else -> matchesConfig(pin)
+    }
+
+    fun openWithHello(): Boolean = guard.openHello()
+
+    val helloReady: Boolean get() = guard.helloReady
+
+    fun accept(pin: String) {
+        if (!guard.readable) guard.set(pin)
+        guard.setHello(_config.value.biometric)
+        if (!matchesConfig(pin)) {
+            val (salt, hash) = seal(pin)
+            update { it.copy(pinSalt = salt, pinHash = hash, pinLength = pin.length) }
+        }
+        lost = false
+        if (!mark.pinSet) mark.pinSet = true
+    }
 
     fun verifyDuress(pin: String): Boolean = _config.value.let { matches(pin, it.duressSalt, it.duressHash, it.duressLength) }
 
-    fun setPin(pin: String) {
+    fun setPin(pin: String): Boolean {
         val (salt, hash) = seal(pin)
+        if (!guard.set(pin)) return false
         update { it.copy(pinSalt = salt, pinHash = hash, pinLength = pin.length, failCount = 0, lockoutEnd = 0L, lockoutDuration = 0L) }
+        mark.pinSet = true
+        return true
     }
 
-    fun setDuress(pin: String) {
+    fun setDuress(pin: String): Boolean {
         val (salt, hash) = seal(pin)
-        update { it.copy(duressSalt = salt, duressHash = hash, duressLength = pin.length) }
+        return update { it.copy(duressSalt = salt, duressHash = hash, duressLength = pin.length) }
     }
 
     fun removeDuress() = update { it.copy(duressSalt = null, duressHash = null, duressLength = 0) }
 
-    fun removePin() {
-        update {
+    fun removePin(): Boolean {
+        if (!guard.release()) {
+            guard.relock()
+            return false
+        }
+        val before = _config.value
+        val saved = update {
             it.copy(
                 pinSalt = null, pinHash = null, pinLength = 0,
                 duressSalt = null, duressHash = null, duressLength = 0,
                 biometric = false, wipeOnFail = false, failCount = 0, lockoutEnd = 0L, lockoutDuration = 0L
             )
         }
+        if (!saved) {
+            update { before }
+            guard.relock()
+            return false
+        }
+        mark.pinSet = false
+        guard.drop()
+        lost = false
         _locked.value = false
+        return true
     }
 
     fun setAutoConfirm(on: Boolean) = update { it.copy(autoConfirm = on) }
     fun setShowDots(on: Boolean) = update { it.copy(showDots = on) }
     fun setSilent(on: Boolean) = update { it.copy(silent = on) }
-    fun setBiometric(on: Boolean) = update { it.copy(biometric = on) }
+    fun setBiometric(on: Boolean): Boolean = guard.setHello(on) && update { it.copy(biometric = on) }
     fun setWipeOnFail(on: Boolean) = update { it.copy(wipeOnFail = on, failCount = 0) }
     fun setRelockMs(ms: Long) = update { it.copy(relockMs = ms.takeIf { v -> v in RELOCK_OPTIONS } ?: RELOCK_DEFAULT) }
     fun setLockOnHide(on: Boolean) = update { it.copy(lockOnHide = on) }
@@ -159,7 +242,7 @@ class LockManager(private val file: String = FILE, private val clock: () -> Long
     }
 
     fun lockNow() {
-        if (_config.value.hasPin) _locked.value = true
+        if (_config.value.hasPin || lost) _locked.value = true
     }
 
     fun onBackground() {
@@ -187,6 +270,11 @@ class LockManager(private val file: String = FILE, private val clock: () -> Long
 
     fun wipe() {
         update { LockConfig() }
+        SecureStore.delete(file)
+        guard.wipe()
+        mark.pinSet = false
+        lost = false
+        _broken.value = false
         _locked.value = false
         backgroundSince = 0L
     }

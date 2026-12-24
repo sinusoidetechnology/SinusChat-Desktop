@@ -85,9 +85,8 @@ object SafeEngine {
 
     fun isExempt(url: String): Boolean {
         val uri = runCatching { URI(url).normalize() }.getOrNull() ?: return false
-        val scheme = uri.scheme?.lowercase()
-        if (scheme != "https" && scheme != "http") return false
-        if (uri.rawUserInfo != null || (uri.port != -1 && uri.port != 80 && uri.port != 443)) return false
+        if (uri.scheme?.lowercase() != "https") return false
+        if (uri.rawUserInfo != null || (uri.port != -1 && uri.port != 443)) return false
         val host = uri.host?.lowercase()?.trimEnd('.')?.removePrefix("www.") ?: return false
         if (host == "sinusoide.pl" || host.endsWith(".sinusoide.pl")) return true
         val path = (uri.path ?: "").lowercase().trimEnd('/')

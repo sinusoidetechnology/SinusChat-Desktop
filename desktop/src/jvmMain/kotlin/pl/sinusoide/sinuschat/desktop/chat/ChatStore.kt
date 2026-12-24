@@ -59,13 +59,17 @@ class ChatStore(
         private const val DRAFT_MAX = 20_000
         private const val EXPIRY_CHECK_MS = 30_000L
         private const val PHONE_FIRST_MS = 1_500L
+        private const val KEYS_RETRY_MS = 5_000L
     }
 
     private class Ghost(val msg: ChatMessage, val batch: String, val staged: String) {
         @Volatile var realId: String? = null
     }
 
-    private val initial = cache.loadChats()
+    private var initial = cache.loadChats()
+    @Volatile private var loaded = cache.ready
+    @Volatile private var phoneSpoke = false
+    private val goneEarly = ConcurrentHashMap.newKeySet<String>()
 
     private val _chats = MutableStateFlow(initial.first.map { if (previewOver(it)) afterExpiry(it, null) else it })
     val chats: StateFlow<List<ChatSummary>> = _chats
@@ -377,18 +381,7 @@ class ChatStore(
         link.onLinkUp = ::onLinkUp
         link.onHello = ::onHello
         link.onForgotten = ::forget
-        link.onLinkDown = {
-            _profileBusy.value = emptySet()
-            voiceBatches.keys.toList().forEach { finishVoice(it, ERROR_OFFLINE) }
-            calls.onLinkDown()
-            groupCalls.onLinkDown()
-            ttlAsked.clear()
-            media.onLinkDown()
-            uploads.onLinkDown()
-            phoneProgress.clear()
-            iconAsks.values.forEach { it.complete(null) }
-            refreshSending()
-        }
+        link.onLinkDown = ::onLinkDown
         uploads.onOutcome = { o ->
             when (o) {
                 is UploadQueue.Outcome.Failed -> {
@@ -401,7 +394,52 @@ class ChatStore(
             }
         }
         uploads.onDelivered = ::onDelivered
-        timer.execute(::loadExpiring)
+        if (loaded) timer.execute(::loadExpiring) else cache.whenReady { timer.execute(::loadSaved) }
+    }
+
+    private fun onLinkDown() {
+        _profileBusy.value = emptySet()
+        voiceBatches.keys.toList().forEach { finishVoice(it, ERROR_OFFLINE) }
+        calls.onLinkDown()
+        groupCalls.onLinkDown()
+        ttlAsked.clear()
+        media.onLinkDown()
+        uploads.onLinkDown()
+        phoneProgress.clear()
+        iconAsks.values.forEach { it.complete(null) }
+        refreshSending()
+    }
+
+    private fun loadSaved() {
+        if (loaded) return
+        if (!cache.ready) {
+            timer.schedule(::loadSaved, KEYS_RETRY_MS, TimeUnit.MILLISECONDS)
+            return
+        }
+        val stored = cache.loadChats()
+        if (!phoneSpoke) {
+            initial = stored
+            _chats.value = stored.first.map { if (previewOver(it)) afterExpiry(it, null) else it }
+            _hidePreviews.value = stored.second
+        }
+        _hidden.update { cache.loadHidden() + it }
+        _drafts.update { cache.loadDrafts() + it }
+        for (conv in perConv.keys.toList()) {
+            perConv.computeIfPresent(conv) { _, now ->
+                val old = cache.loadMessages(conv).filter { it.id !in goneEarly }
+                withoutExpired(if (now.isEmpty()) old else mergeLatest(old, now, more = true))
+            }
+        }
+        loaded = true
+        goneEarly.clear()
+        themes.loadSaved()
+        media.onKeys()
+        cache.saveChats(_chats.value, _hidePreviews.value)
+        cache.saveHidden(_hidden.value)
+        cache.saveDrafts(_drafts.value)
+        for ((conv, items) in perConv) cache.saveMessages(conv, items)
+        _openConv.value?.let(::showOpen)
+        loadExpiring()
     }
 
     fun emit(event: ChatEvent) {
@@ -579,6 +617,21 @@ class ChatStore(
     }
 
     private fun forget() {
+        outbox.clear()
+        pendingDeletes.values.toList().forEach { it.cancel(false) }
+        pendingDeletes.clear()
+        uploads.reset()
+        onLinkDown()
+        _voiceSending.value = emptySet()
+        _trOffers.value = emptyMap()
+        _trSend.value = null
+        _trInfo.value = null
+        typingUntil.clear()
+        typingConv = null
+        lastTypingSent = 0L
+        ownAvatar = null
+        goneEarly.clear()
+        phoneSpoke = true
         _openConv.value = null
         _messages.value = emptyList()
         _chats.value = emptyList()
@@ -805,6 +858,7 @@ class ChatStore(
 
     private fun onDeleted(conv: String, ids: List<String>) {
         val drop = ids.toSet()
+        if (!loaded) goneEarly.addAll(ids)
         val next = cached(conv).filter { it.id !in drop }
         forgetMedia(drop)
         perConv[conv] = next
@@ -1024,6 +1078,7 @@ class ChatStore(
                     val old = before[avatarKeyOf(c)] ?: continue
                     if (old.avatar != c.avatar) media.invalidateAvatar(avatarKeyOf(c))
                 }
+                phoneSpoke = true
                 _chats.value = frame.items
                 _hidePreviews.value = frame.hidePreviews
                 cache.saveChats(frame.items, frame.hidePreviews)

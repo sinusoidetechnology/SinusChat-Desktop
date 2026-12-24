@@ -19,11 +19,16 @@ object KeyVault {
 
     enum class Backend { KEYCHAIN, SECRET_SERVICE, FILE }
 
+    class Away : Exception("storage key")
+
     private const val SERVICE = "pl.sinusoide.sinuschat.desktop"
     private const val ACCOUNT = "storage-key"
     private const val ERR_NOT_FOUND = -25300
     private val MAGIC = byteArrayOf('S'.code.toByte(), 'C'.code.toByte(), 'K'.code.toByte(), 1)
     private const val IV = 12
+    private const val RECALL_TRIES = 2
+    private const val RECALL_PAUSE_MS = 1_500L
+    private val SEALED = listOf("device.bin", "lock.bin")
 
     @Volatile var backend: Backend = Backend.FILE
         private set
@@ -106,10 +111,25 @@ object KeyVault {
         runCatching { Files.setPosixFilePermissions(f.toPath(), PosixFilePermissions.fromString("rw-------")) }
     }
 
+    private fun sealedBefore(): Boolean = SEALED.any { name ->
+        val f = File(dir, name)
+        f.isFile && runCatching { f.inputStream().use { it.readNBytes(MAGIC.size) }.contentEquals(MAGIC) }.getOrDefault(true)
+    }
+
+    private fun recall(read: () -> ByteArray?): ByteArray? {
+        read()?.let { return it }
+        if (keyFile().exists() || !sealedBefore()) return null
+        repeat(RECALL_TRIES - 1) {
+            Thread.sleep(RECALL_PAUSE_MS)
+            read()?.let { return it }
+        }
+        throw Away()
+    }
+
     private fun loadOrCreate(): ByteArray {
         when {
             Platform.isMac && security != null -> {
-                keychainRead()?.let { backend = Backend.KEYCHAIN; return it }
+                recall(::keychainRead)?.let { backend = Backend.KEYCHAIN; return it }
                 fileRead()?.let { k ->
                     if (keychainWrite(k)) { keyFile().delete(); backend = Backend.KEYCHAIN } else backend = Backend.FILE
                     return k
@@ -119,7 +139,7 @@ object KeyVault {
                 fileWrite(k); backend = Backend.FILE; return k
             }
             Platform.isLinux && secretTool != null -> {
-                secretRead()?.let { backend = Backend.SECRET_SERVICE; return it }
+                recall(::secretRead)?.let { backend = Backend.SECRET_SERVICE; return it }
                 fileRead()?.let { k ->
                     if (secretWrite(k)) { keyFile().delete(); backend = Backend.SECRET_SERVICE } else backend = Backend.FILE
                     return k
@@ -129,7 +149,7 @@ object KeyVault {
                 fileWrite(k); backend = Backend.FILE; return k
             }
             else -> {
-                fileRead()?.let { backend = Backend.FILE; return it }
+                recall(::fileRead)?.let { backend = Backend.FILE; return it }
                 val k = fresh()
                 fileWrite(k); backend = Backend.FILE; return k
             }
