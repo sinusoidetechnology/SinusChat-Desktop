@@ -483,6 +483,7 @@ fun notificationText(frame: LinkFrame.Incoming, s: ChatStrings): Pair<String, St
 fun sendErrorText(error: String, s: ChatStrings): String = when (error) {
     LinkFrame.ERROR_BLOCKED -> s.errBlocked
     LinkFrame.ERROR_DELETED -> s.errDeleted
+    LinkFrame.ERROR_VERIFY -> s.errVerify
     LinkFrame.ERROR_READ_ONLY -> s.errReadOnly
     LinkFrame.ERROR_NO_KEY -> s.errNoKey
     LinkFrame.ERROR_LOCKED -> s.phoneLockedTitle

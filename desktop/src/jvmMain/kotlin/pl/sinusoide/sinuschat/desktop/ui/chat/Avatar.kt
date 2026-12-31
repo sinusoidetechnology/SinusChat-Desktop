@@ -32,6 +32,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import pl.sinusoide.sinuschat.desktop.chat.ChatStore
 import pl.sinusoide.sinuschat.desktop.ui.SinusColors
+import pl.sinusoide.sinuschat.desktop.ui.icons.SinusIcon
 import pl.sinusoide.sinuschat.link.ChatSummary
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -66,7 +67,7 @@ object AvatarColors {
     }
 }
 
-val ChatSummary.avatarKey: String get() = if (isGroup || peer.isEmpty()) id else peer
+val ChatSummary.avatarKey: String get() = if (notes) "" else if (isGroup || peer.isEmpty()) id else peer
 
 @Composable
 fun rememberAvatar(store: ChatStore, conv: String, key: String): ImageBitmap? {
@@ -91,7 +92,7 @@ internal object LetterFont {
 @Composable
 fun LetterAvatar(name: String, colorHex: String?, size: Dp, modifier: Modifier = Modifier) {
     val measurer = rememberTextMeasurer()
-    val letter = remember(name) { AvatarColors.initialOf(name) }
+    val letter = remember(name) { if (name.isEmpty()) "" else AvatarColors.initialOf(name) }
     val (light, dark) = remember(colorHex) { AvatarColors.shades(ChatFormat.color(colorHex)) }
     Canvas(modifier.size(size)) {
         val s = this.size.minDimension
@@ -137,10 +138,14 @@ fun Avatar(
     size: Dp,
     image: ImageBitmap? = null,
     online: Boolean = false,
-    ring: Color = SinusColors.surface
+    ring: Color = SinusColors.surface,
+    notes: Boolean = false
 ) {
     Box(Modifier.size(size)) {
-        if (image != null) {
+        if (notes) {
+            LetterAvatar("", colorHex, size)
+            SinusIcon("ic_note", Color.White, Modifier.align(Alignment.Center).size(size * 0.48f))
+        } else if (image != null) {
             Image(image, null, Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
         } else {
             LetterAvatar(name, colorHex, size)

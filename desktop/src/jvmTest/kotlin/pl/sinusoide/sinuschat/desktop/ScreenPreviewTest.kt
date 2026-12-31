@@ -154,6 +154,38 @@ class ScreenPreviewTest {
     }
 
     @Test
+    fun renderNotes() {
+        if (System.getenv("SINUSCHAT_INSTALLER_ART") == null) return
+        val store = sampleStore()
+        val link = link(store)
+        val now = System.currentTimeMillis()
+        val rows = store.chats.value
+        val notes = ChatSummary("notes", "Własne notatki", color = "#E5A50A", lastText = "Kupić filtr do kawy", lastAt = now, lastFromMe = true, notes = true)
+        fun chat(name: String, content: @Composable () -> Unit = {}) = render(name, listOf(900L)) {
+            Box(Modifier.fillMaxSize()) {
+                MainScreen(LinkState.Connected("Pixel 8"), store, AppLanguage.PL, false, {}, {})
+                content()
+            }
+        }
+        link.frameListener?.invoke(LinkFrame.Chats(rows + notes.copy(lastText = "")))
+        chat("notes-list")
+        link.frameListener?.invoke(LinkFrame.Chats(rows + notes))
+        store.open("notes")
+        link.frameListener?.invoke(LinkFrame.Messages("notes", listOf(
+            ChatMessage("n1", "notes", "me", mine = true, text = "Hasło do sieci w biurze jest na kartce przy drukarce", at = now - 7_200_000),
+            ChatMessage("n2", "notes", "me", mine = true, kind = ChatMessage.KIND_FILE, fileName = "umowa.pdf", at = now - 3_600_000, size = 240_000),
+            ChatMessage("n3", "notes", "me", mine = true, text = "Kupić filtr do kawy", at = now)
+        ), LinkFrame.MODE_LATEST, more = false))
+        chat("notes-chat")
+        chat("notes-panel") { pl.sinusoide.sinuschat.desktop.ui.chat.ContactPanel(store, notes, "notes", null, {}, {}, {}, {}, {}) }
+        render("notes-delete", listOf(700L)) {
+            Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) {
+                pl.sinusoide.sinuschat.desktop.ui.chat.DeleteSheet(store.messages.value.takeLast(1), false, { "Ty" }, {}, {}, notes = true)
+            }
+        }
+    }
+
+    @Test
     fun renderChat() {
         val store = sampleStore()
         render("chat", listOf(400)) {
@@ -178,6 +210,16 @@ class ScreenPreviewTest {
         render("chat-locked", listOf(300)) {
             MainScreen(LinkState.Connected("Pixel 8"), store, AppLanguage.PL, false, {}, {})
         }
+    }
+
+    @Test
+    fun renderKeyGate() {
+        if (System.getenv("SINUSCHAT_INSTALLER_ART") == null) return
+        val store = sampleStore()
+        val conv = store.chats.value.first().id
+        link(store).frameListener?.invoke(LinkFrame.Chats(store.chats.value.map { if (it.id == conv) it.copy(verify = true, unread = 0) else it.copy(unread = 0) }))
+        Thread.sleep(300)
+        render("keygate", listOf(400)) { MainScreen(LinkState.Connected("Pixel 8"), store, AppLanguage.PL, false, {}, {}) }
     }
 
     @Test

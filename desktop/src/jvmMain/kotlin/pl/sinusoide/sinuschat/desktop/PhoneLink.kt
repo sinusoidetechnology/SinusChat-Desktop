@@ -114,6 +114,10 @@ class PhoneLink(
     private val _aiEnabled = MutableStateFlow(device.aiEnabled)
     val aiEnabled: StateFlow<Boolean> = _aiEnabled
 
+    fun setNotes(on: Boolean) {
+        if (send(LinkFrame.PrivacySet(LinkFrame.PRIV_NOTES, on))) _privacy.value = _privacy.value?.copy(notes = on)
+    }
+
     fun setAiEnabled(on: Boolean) {
         updateDevice { it.copy(aiEnabled = on) }
         _aiEnabled.value = on

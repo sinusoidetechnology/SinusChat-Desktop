@@ -410,7 +410,8 @@ internal fun DeleteSheet(
     senderOf: (ChatMessage) -> String,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    notes: Boolean = false
 ) {
     val s = LocalChatStrings.current
     val red = SinusColors.danger
@@ -444,6 +445,7 @@ internal fun DeleteSheet(
         )
         Text(
             when {
+                notes -> pl.sinusoide.sinuschat.desktop.i18n.NotesStrings.of(s).let { if (many) it.deleteManyDesc else it.deleteDesc }
                 many && isGroup -> s.deleteManyDescGroup
                 many -> s.deleteManyDesc
                 isGroup -> s.deleteDescGroup
@@ -621,7 +623,7 @@ private fun ForwardRow(store: ChatStore, chat: ChatSummary, title: String, onCli
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Avatar(title, chat.color, 42.dp, rememberAvatar(store, chat.id, chat.avatarKey))
+        Avatar(title, chat.color, 42.dp, rememberAvatar(store, chat.id, chat.avatarKey), notes = chat.notes)
         Spacer(Modifier.width(12.dp))
         Text(
             title, color = SinusColors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium,

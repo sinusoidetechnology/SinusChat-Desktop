@@ -137,6 +137,7 @@ internal fun ContactPanel(
 ) {
     val s = LocalChatStrings.current
     val cs = remember(s) { ContactStrings.of(s) }
+    val ns = remember(s) { pl.sinusoide.sinuschat.desktop.i18n.NotesStrings.of(s) }
     val callStrings = remember(s) { pl.sinusoide.sinuschat.desktop.i18n.CallStrings.of(s) }
     val info by store.contact.collectAsState()
     val contact = info?.takeIf { it.conv == convId }
@@ -166,7 +167,9 @@ internal fun ContactPanel(
             }
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
                 Column(Modifier.fillMaxWidth().padding(bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.clip(androidx.compose.foundation.shape.CircleShape).clickable { photoOpen = true }) { Avatar(name, chat.color, 110.dp, image) }
+                    Box(Modifier.clip(androidx.compose.foundation.shape.CircleShape).clickable(enabled = !chat.notes) { photoOpen = true }) {
+                        Avatar(name, chat.color, 110.dp, image, notes = chat.notes)
+                    }
                     Spacer(Modifier.height(14.dp))
                     Text(
                         name, color = SinusColors.textPrimary, fontSize = 23.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
@@ -194,14 +197,29 @@ internal fun ContactPanel(
                             modifier = Modifier.padding(top = 4.dp)
                         )
                     }
+                    if (chat.notes) {
+                        Text(
+                            ns.profileDesc, color = SinusColors.textSecondary, fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(start = 28.dp, end = 28.dp, top = 6.dp)
+                        )
+                    } else {
                     Spacer(Modifier.height(18.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
                         RoundAction("ic_normal_call", cs.callAudio) { onClose(); store.calls.start(convId, name, false) }
                         RoundAction("ic_call_video_on", cs.video) { onClose(); store.calls.start(convId, name, true) }
                         RoundAction("ic_search", cs.search, onSearch)
                     }
+                    }
                 }
                 Separator()
+                if (chat.notes) {
+                    PanelRow("ic_search", SinusColors.primary, cs.search) { onSearch() }
+                    PanelRow("ic_image", SinusColors.primary, cs.media) { onSheet(ContactSheet.MEDIA) }
+                    PanelRow("ic_palette", SinusColors.primary, pl.sinusoide.sinuschat.desktop.i18n.ChatThemeStrings.of(s).title) { onSheet(ContactSheet.THEME) }
+                    Separator()
+                    PanelRow("ic_delete", orange, ns.clear) { onSheet(ContactSheet.CLEAR) }
+                    return@Column
+                }
                 PanelRow("ic_edit", SinusColors.primary, cs.localName) { onSheet(ContactSheet.NICK) }
                 PanelRow("ic_image", SinusColors.primary, cs.media) { onSheet(ContactSheet.MEDIA) }
                 PanelRow("ic_palette", SinusColors.primary, pl.sinusoide.sinuschat.desktop.i18n.ChatThemeStrings.of(s).title) { onSheet(ContactSheet.THEME) }
@@ -278,9 +296,9 @@ internal fun ContactPanel(
             }
             ContactSheet.THEME -> ChatThemeDialog(store, convId, name, cs) { onSheet(null) }
             ContactSheet.SAFETY -> SafetyDialog(store, convId, name, cs) { onSheet(null) }
-            ContactSheet.CLEAR -> ConfirmBox(cs.clearChat, cs.clearChatDesc, emptyList(), cs.clearWord, orange, cs, { onSheet(null) }) {
+            ContactSheet.CLEAR -> ConfirmBox(if (chat.notes) ns.clear else cs.clearChat, if (chat.notes) ns.clearDesc else cs.clearChatDesc, emptyList(), cs.clearWord, orange, cs, { onSheet(null) }) {
                 onSheet(null)
-                update(LinkFrame.ContactUpdate(convId, clearChat = true), cs.chatCleared)
+                update(LinkFrame.ContactUpdate(convId, clearChat = true), if (chat.notes) ns.cleared else cs.chatCleared)
             }
             ContactSheet.BLOCK -> ConfirmBox(
                 cs.blockQ(name), "", listOf(cs.blockFactProfile, cs.blockFactServer, cs.blockFactUndo), cs.block, SinusColors.danger, cs,
@@ -535,7 +553,7 @@ internal fun ConfirmBox(
 }
 
 @Composable
-private fun SafetyDialog(store: ChatStore, convId: String, name: String, cs: ContactStrings, onDismiss: () -> Unit) {
+internal fun SafetyDialog(store: ChatStore, convId: String, name: String, cs: ContactStrings, onDismiss: () -> Unit) {
     val safety by store.safety.collectAsState()
     LaunchedEffect(convId) { store.requestSafety(convId) }
     val shown = safety?.takeIf { it.conv == convId }

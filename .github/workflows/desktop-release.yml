@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-  LINK_REF: 9633cfe221f58bc16b5973b8b1fb70b60382f8ce
+  LINK_REF: 165f9f015e8bb746b30d4189ad8127ec9ac33ccb
 
 concurrency:
   group: desktop-release

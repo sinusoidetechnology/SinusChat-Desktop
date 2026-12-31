@@ -32,6 +32,7 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -326,6 +327,15 @@ fun ChatView(store: ChatStore, chat: ChatSummary?, convId: String, focused: Bool
             store.groups.request(convId)
             store.groupCalls.query(convId)
             delay(15_000L)
+        }
+    }
+    val keyGated = !isGroup && chat?.verify == true
+    var verifyOpen by remember(convId) { mutableStateOf(false) }
+    LaunchedEffect(keyGated) {
+        if (keyGated) {
+            attach.open = false
+            closeAccount()
+            sharing = null
         }
     }
     var contactSheet by remember(convId) { mutableStateOf<ContactSheet?>(null) }
@@ -628,7 +638,8 @@ fun ChatView(store: ChatStore, chat: ChatSummary?, convId: String, focused: Bool
                 }
             }
             androidx.compose.runtime.CompositionLocalProvider(LocalChatTint provides themeTintColor) {
-                Composer(store, convId, isGroup, replyTo, attach) { replyTo = null }
+                if (keyGated) KeyGateBar(cs.verify, s.errVerify) { verifyOpen = true }
+                else Composer(store, convId, isGroup, chat?.notes == true, replyTo, attach) { replyTo = null }
             }
         }
         AnimatedVisibility(visible = dragging && account == null && sharing == null, enter = fadeIn(tween(150)), exit = fadeOut(tween(150))) { DropHint() }
@@ -685,6 +696,10 @@ fun ChatView(store: ChatStore, chat: ChatSummary?, convId: String, focused: Bool
             }
         }
 
+        Reveal(visible = verifyOpen, modifier = Modifier.matchParentSize(), enter = fadeIn(tween(200)), exit = fadeOut(tween(160))) {
+            SafetyDialog(store, convId, title, cs) { verifyOpen = false }
+        }
+
         val sheetShown = deleting != null
         val lastDeleting = rememberLast(deleting)
         Reveal(visible = sheetShown, modifier = Modifier.matchParentSize(), enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
@@ -700,6 +715,7 @@ fun ChatView(store: ChatStore, chat: ChatSummary?, convId: String, focused: Bool
                 DeleteSheet(
                     items,
                     isGroup = isGroup,
+                    notes = chat?.notes == true,
                     senderOf = { m -> if (m.mine) s.you else m.senderName.ifBlank { title } },
                     onDismiss = { deleting = null },
                     onConfirm = ::confirmDelete
@@ -862,7 +878,7 @@ private fun ChatHeader(
                     .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-            Avatar(title, chat?.color, 40.dp, image)
+            Avatar(title, chat?.color, 40.dp, image, notes = chat?.notes == true)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -880,6 +896,7 @@ private fun ChatHeader(
                 val groupInfo by store.groups.info.collectAsState()
                 val group = groupInfo[convId]
                 val (sub, color) = when {
+                    chat?.notes == true -> pl.sinusoide.sinuschat.desktop.i18n.NotesStrings.of(s).subtitle to SinusColors.textSecondary
                     isGroup && group != null && group.active > 0 -> gs.online(group.active) to SinusColors.active
                     isGroup && group != null -> gs.members(group.members.size) to SinusColors.textSecondary
                     isGroup -> s.group to SinusColors.textSecondary
@@ -896,7 +913,8 @@ private fun ChatHeader(
             }
             }
             val cs = pl.sinusoide.sinuschat.desktop.i18n.CallStrings.of(s)
-            if (!isGroup) {
+            if (chat?.notes == true) Unit
+            else if (!isGroup) {
                 HeaderCallButton("ic_normal_call", cs.voiceCall) { store.calls.start(convId, title, false) }
                 Spacer(Modifier.width(4.dp))
                 HeaderCallButton("ic_call_video_on", cs.videoCall) { store.calls.start(convId, title, true) }
@@ -1416,7 +1434,7 @@ private fun TimeRow(m: ChatMessage, modifier: Modifier) {
             Spacer(Modifier.width(3.dp))
         }
         Text(ChatFormat.time(m.at), color = color, fontSize = 11.sp)
-        if (m.mine) {
+        if (m.mine && m.status.isNotEmpty()) {
             Spacer(Modifier.width(4.dp))
             StatusIcon(m.status, 16.dp, notDelivered(m), m.at)
         }
@@ -1560,7 +1578,42 @@ private fun TypingBubble(name: String?, modifier: Modifier) {
 }
 
 @Composable
-private fun Composer(store: ChatStore, convId: String, isGroup: Boolean, replyTo: ChatMessage?, attach: AttachState, onCancelReply: () -> Unit) {
+private fun KeyGateBar(button: String, hint: String, onVerify: () -> Unit) {
+    val shape = RoundedCornerShape(SinusColors.radius(24.dp))
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).height(46.dp).clip(shape)
+                .background(SinusColors.primary).clickable(onClick = onVerify).pointerHoverIcon(PointerIcon.Hand),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SinusIcon("ic_shield", SinusColors.onAccent, Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            Text(button, color = SinusColors.onAccent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        }
+        Column(Modifier.fillMaxWidth().themeBar(LocalChatTint.current, true)) {
+            Row(Modifier.fillMaxWidth().padding(8.dp).alpha(0.45f), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                    SinusIcon("ic_attach", SinusColors.textSecondary, Modifier.size(22.dp))
+                }
+                Spacer(Modifier.width(6.dp))
+                val field = RoundedCornerShape(SinusColors.radius(22.dp))
+                Box(
+                    Modifier.weight(1f).heightIn(min = 44.dp).clip(field).background(SinusColors.surfaceVariant)
+                        .border(1.dp, SinusColors.border, field).padding(horizontal = 16.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) { Text(hint, color = SinusColors.textMuted, fontSize = 16.sp, maxLines = 1) }
+                Spacer(Modifier.width(6.dp))
+                Box(Modifier.size(44.dp).clip(CircleShape).background(SinusColors.primary), contentAlignment = Alignment.Center) {
+                    SinusIcon("ic_lock", SinusColors.onAccent, Modifier.size(22.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Composer(store: ChatStore, convId: String, isGroup: Boolean, notes: Boolean, replyTo: ChatMessage?, attach: AttachState, onCancelReply: () -> Unit) {
     val s = LocalChatStrings.current
     val ms = pl.sinusoide.sinuschat.desktop.i18n.LocalMediaStrings.current
     var value by remember(convId) {
@@ -1724,7 +1777,7 @@ private fun Composer(store: ChatStore, convId: String, isGroup: Boolean, replyTo
             ) {
                 if (value.text.isEmpty()) {
                     Text(
-                        if (hasFiles) ms.captionHint else if (isGroup) s.inputGroupHint else s.inputHint,
+                        if (hasFiles) ms.captionHint else if (notes) pl.sinusoide.sinuschat.desktop.i18n.NotesStrings.of(s).hint else if (isGroup) s.inputGroupHint else s.inputHint,
                         color = if (aeroInput) Color(0xFF6D6D6D) else SinusColors.textMuted, fontSize = 16.sp, maxLines = 1
                     )
                 }

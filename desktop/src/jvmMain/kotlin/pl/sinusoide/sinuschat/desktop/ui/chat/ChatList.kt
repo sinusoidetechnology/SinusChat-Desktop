@@ -237,7 +237,8 @@ private fun ChatRow(
     )
     val unread = chat.unread > 0
     val strong = unread && !chat.muted
-    val preview = if (hidePreviews) s.previewLocked else ChatFormat.listPreview(chat.lastKind, chat.lastText, s)
+    val preview = if (hidePreviews) s.previewLocked
+        else ChatFormat.listPreview(chat.lastKind, chat.lastText, s).ifEmpty { if (chat.notes) pl.sinusoide.sinuschat.desktop.i18n.NotesStrings.of(s).empty else "" }
     val drafts by store.drafts.collectAsState()
     val draft = drafts[chat.id]?.takeIf { !unread && !selected && !hidePreviews }
     val ds = remember(s) { pl.sinusoide.sinuschat.desktop.i18n.DetailStrings.of(s) }
@@ -266,7 +267,7 @@ private fun ChatRow(
         Box(Modifier.size(58.dp), contentAlignment = Alignment.Center) {
             Avatar(
                 title, chat.color, 54.dp, rememberAvatar(store, chat.id, chat.avatarKey),
-                online = chat.online && !chat.isGroup, ring = bg
+                online = chat.online && !chat.isGroup, ring = bg, notes = chat.notes
             )
         }
         Spacer(Modifier.width(12.dp))

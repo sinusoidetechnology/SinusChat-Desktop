@@ -1184,7 +1184,7 @@ class ChatStore(
     }
 }
 
-private fun avatarKeyOf(c: ChatSummary): String = if (c.isGroup || c.peer.isEmpty()) c.id else c.peer
+private fun avatarKeyOf(c: ChatSummary): String = if (c.notes) "" else if (c.isGroup || c.peer.isEmpty()) c.id else c.peer
 
 fun previewOver(c: ChatSummary, now: Long = System.currentTimeMillis()): Boolean = c.lastExpiresAt?.let { it in 1..now } == true
 

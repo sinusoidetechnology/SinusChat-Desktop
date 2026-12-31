@@ -67,7 +67,7 @@ internal fun ChatRowMenu(store: ChatStore, chat: ChatSummary, at: IntOffset, onD
                 store.emit(ChatEvent.Info(if (pinned) ms.unpinned else ms.pinned))
             }
         })
-        add(MenuItem("ic_notifications_off", ms.mute) { onSheet(ChatListSheet.MUTE) })
+        if (!chat.notes) add(MenuItem("ic_notifications_off", ms.mute) { onSheet(ChatListSheet.MUTE) })
         if (chat.unread > 0) add(MenuItem("ic_check_double", ms.markRead) { store.markRead(chat.id) })
         if (!chat.isGroup && chat.peer.isNotEmpty()) {
             add(MenuItem("ic_edit", ms.localName) { onSheet(ChatListSheet.NICK) })
@@ -151,7 +151,7 @@ internal fun ChatListDialog(store: ChatStore, chat: ChatSummary, sheet: ChatList
                 }
                 ChatListSheet.DELETE -> ConfirmBox(
                     if (chat.isGroup) ms.deleteQGroup else ms.deleteQ,
-                    if (chat.isGroup) ms.deleteDescGroup else ms.deleteDesc(name),
+                    if (chat.notes) pl.sinusoide.sinuschat.desktop.i18n.NotesStrings.of(s).chatDeleteDesc else if (chat.isGroup) ms.deleteDescGroup else ms.deleteDesc(name),
                     emptyList(), if (chat.isGroup) ms.deleteLeave else ms.deleteChat, SinusColors.danger, cs, onDismiss
                 ) {
                     onDismiss()

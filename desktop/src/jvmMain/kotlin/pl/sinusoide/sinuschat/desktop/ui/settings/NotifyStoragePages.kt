@@ -443,7 +443,7 @@ internal fun StoragePage(store: ChatStore?, onOpen: (StorageFilter) -> Unit = {}
                 UsageRow(
                     {
                         Box(Modifier.padding(end = 14.dp)) {
-                            Avatar(name, chat?.color, 40.dp, if (chat != null) rememberAvatar(store, chat.id, chat.avatarKey) else null)
+                            Avatar(name, chat?.color, 40.dp, if (chat != null) rememberAvatar(store, chat.id, chat.avatarKey) else null, notes = chat?.notes == true)
                         }
                     },
                     name, ss.files(c.count), MediaActions.formatSize(c.bytes).ifEmpty { "0 B" }, c.bytes.toFloat() / max, accent, track

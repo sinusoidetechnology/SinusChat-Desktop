@@ -42,8 +42,6 @@ private val expOrange: Color get() = SinusColors.ink(Color(0xFFE67E22))
 private val expPurple: Color get() = SinusColors.ink(Color(0xFF9B6BE0))
 private val expRed: Color get() = SinusColors.ink(Color(0xFFE5484D))
 
-private const val EXPERIMENTAL_TOTAL = 1
-
 @Composable
 internal fun ExperimentalPage(link: PhoneLink, ai: AiStore?, onToast: (String) -> Unit) {
     val chat = LocalChatStrings.current
@@ -52,9 +50,19 @@ internal fun ExperimentalPage(link: PhoneLink, ai: AiStore?, onToast: (String) -
     var ask by remember { mutableStateOf<Boolean?>(null) }
     var askDelete by remember { mutableStateOf(false) }
 
-    val active = if (aiOn) 1 else 0
+    val phone by link.privacy.collectAsState()
+    val notesOn = phone?.notes
+    val ns = remember(chat) { pl.sinusoide.sinuschat.desktop.i18n.NotesStrings.of(chat) }
+    val active = (if (aiOn) 1 else 0) + (if (notesOn == true) 1 else 0)
     Hero("ic_experimental", expOrange, xs.heroTitle, xs.desc) {
-        Pill(xs.activeCount(active, EXPERIMENTAL_TOTAL), if (active > 0) SinusColors.primary else SinusColors.textSecondary)
+        Pill(xs.activeCount(active, if (notesOn == null) 1 else 2), if (active > 0) SinusColors.primary else SinusColors.textSecondary)
+    }
+
+    if (notesOn != null) {
+        SectionTitle(ns.section)
+        Card {
+            SwitchRow("ic_note", SinusColors.ink(Color(0xFFE5A50A)), ns.title, ns.desc, notesOn) { link.setNotes(it) }
+        }
     }
 
     SectionTitle(xs.sectionAi)
